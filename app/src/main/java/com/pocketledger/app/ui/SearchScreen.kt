@@ -1,0 +1,358 @@
+package com.pocketledger.app.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.pocketledger.app.data.TransactionEntity
+import com.pocketledger.app.ui.theme.LocalLedgerColors
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.ZoneId
+
+private enum class SearchPeriod(val label: String) {
+    ALL("全部时间"),
+    THIS_MONTH("本月"),
+    LAST_30_DAYS("近30天"),
+    THIS_YEAR("今年")
+}
+
+private enum class SearchTypeFilter(val label: String) {
+    ALL("全部"),
+    EXPENSE("仅支出"),
+    INCOME("仅收入")
+}
+
+@Composable
+fun SearchScreen(
+    allTransactions: List<TransactionEntity>,
+    expenseCategories: List<String>,
+    incomeCategories: List<String>,
+    onTransactionClick: (TransactionEntity) -> Unit
+) {
+    val colors = LocalLedgerColors.current
+
+    var keyword by remember { mutableStateOf("") }
+    var typeFilter by remember { mutableStateOf(SearchTypeFilter.ALL) }
+    var periodFilter by remember { mutableStateOf(SearchPeriod.ALL) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
+    var minAmountText by remember { mutableStateOf("") }
+    var maxAmountText by remember { mutableStateOf("") }
+    var showAdvancedAmount by remember { mutableStateOf(false) }
+
+    val availableCategories = remember(typeFilter, expenseCategories, incomeCategories, allTransactions) {
+        val base = when (typeFilter) {
+            SearchTypeFilter.EXPENSE -> expenseCategories
+            SearchTypeFilter.INCOME -> incomeCategories
+            SearchTypeFilter.ALL -> (expenseCategories + incomeCategories)
+        }
+        val fromHistory = allTransactions
+            .filter {
+                when (typeFilter) {
+                    SearchTypeFilter.EXPENSE -> it.isExpense
+                    SearchTypeFilter.INCOME -> !it.isExpense
+                    SearchTypeFilter.ALL -> true
+                }
+            }
+            .map { it.category }
+        (base + fromHistory).distinct()
+    }
+
+    val filtered = remember(
+        allTransactions,
+        keyword,
+        typeFilter,
+        periodFilter,
+        selectedCategory,
+        minAmountText,
+        maxAmountText
+    ) {
+        val zone = ZoneId.systemDefault()
+        val now = LocalDate.now()
+        val periodStartMillis: Long? = when (periodFilter) {
+            SearchPeriod.ALL -> null
+            SearchPeriod.THIS_MONTH -> YearMonth.from(now).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            SearchPeriod.LAST_30_DAYS -> now.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
+            SearchPeriod.THIS_YEAR -> LocalDate.of(now.year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+        }
+        val minCents = Formatters.parseYuanToCents(minAmountText)
+        val maxCents = Formatters.parseYuanToCents(maxAmountText)
+        val q = keyword.trim().lowercase()
+
+        allTransactions.filter { tx ->
+            val matchType = when (typeFilter) {
+                SearchTypeFilter.ALL -> true
+                SearchTypeFilter.EXPENSE -> tx.isExpense
+                SearchTypeFilter.INCOME -> !tx.isExpense
+            }
+            val matchPeriod = periodStartMillis == null || tx.timestamp >= periodStartMillis
+            val matchCategory = selectedCategory == null || tx.category == selectedCategory
+            val matchMin = minCents == null || tx.amountInCents >= minCents
+            val matchMax = maxCents == null || tx.amountInCents <= maxCents
+            val matchKeyword = q.isEmpty() ||
+                tx.category.lowercase().contains(q) ||
+                tx.note.lowercase().contains(q)
+
+            matchType && matchPeriod && matchCategory && matchMin && matchMax && matchKeyword
+        }
+    }
+
+    val filteredExpense = remember(filtered) {
+        filtered.filter { it.isExpense }.sumOf { it.amountInCents }
+    }
+    val filteredIncome = remember(filtered) {
+        filtered.filter { !it.isExpense }.sumOf { it.amountInCents }
+    }
+
+    val hasAnyFilter = keyword.isNotBlank() ||
+        typeFilter != SearchTypeFilter.ALL ||
+        periodFilter != SearchPeriod.ALL ||
+        selectedCategory != null ||
+        minAmountText.isNotBlank() ||
+        maxAmountText.isNotBlank()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = keyword,
+                        onValueChange = { keyword = it },
+                        placeholder = { Text("搜索备注或原因分类（如：食堂、地铁）") },
+                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        trailingIcon = {
+                            if (keyword.isNotEmpty()) {
+                                IconButton(onClick = { keyword = "" }) {
+                                    Icon(Icons.Filled.Clear, contentDescription = "清空")
+                                }
+                            }
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    // 收支类型筛选 + 金额区间开关
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            SearchTypeFilter.entries.forEach { option ->
+                                FilterChip(
+                                    selected = typeFilter == option,
+                                    onClick = {
+                                        typeFilter = option
+                                        if (selectedCategory != null && selectedCategory !in availableCategories) {
+                                            selectedCategory = null
+                                        }
+                                    },
+                                    label = { Text(option.label) }
+                                )
+                            }
+                        }
+
+                        IconButton(onClick = { showAdvancedAmount = !showAdvancedAmount }) {
+                            Icon(
+                                imageVector = Icons.Filled.FilterList,
+                                contentDescription = "金额范围筛选",
+                                tint = if (showAdvancedAmount || minAmountText.isNotBlank() || maxAmountText.isNotBlank()) {
+                                    colors.brandAccent
+                                } else {
+                                    colors.textSecondary
+                                }
+                            )
+                        }
+                    }
+
+                    // 时间范围筛选
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(SearchPeriod.entries) { period ->
+                            FilterChip(
+                                selected = periodFilter == period,
+                                onClick = { periodFilter = period },
+                                label = { Text(period.label) }
+                            )
+                        }
+                    }
+
+                    // 分类原因筛选
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        item {
+                            FilterChip(
+                                selected = selectedCategory == null,
+                                onClick = { selectedCategory = null },
+                                label = { Text("全部分类") }
+                            )
+                        }
+                        items(availableCategories) { cat ->
+                            FilterChip(
+                                selected = selectedCategory == cat,
+                                onClick = {
+                                    selectedCategory = if (selectedCategory == cat) null else cat
+                                },
+                                label = { Text(cat) }
+                            )
+                        }
+                    }
+
+                    if (showAdvancedAmount) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = minAmountText,
+                                onValueChange = { raw ->
+                                    val filteredVal = raw.filter { it.isDigit() || it == '.' }
+                                    if (filteredVal.count { it == '.' } <= 1 && filteredVal.length <= 10) {
+                                        minAmountText = filteredVal
+                                    }
+                                },
+                                label = { Text("最小金额") },
+                                prefix = { Text("¥") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = maxAmountText,
+                                onValueChange = { raw ->
+                                    val filteredVal = raw.filter { it.isDigit() || it == '.' }
+                                    if (filteredVal.count { it == '.' } <= 1 && filteredVal.length <= 10) {
+                                        maxAmountText = filteredVal
+                                    }
+                                },
+                                label = { Text("最大金额") },
+                                prefix = { Text("¥") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
+                    }
+
+                    if (hasAnyFilter) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    keyword = ""
+                                    typeFilter = SearchTypeFilter.ALL
+                                    periodFilter = SearchPeriod.ALL
+                                    selectedCategory = null
+                                    minAmountText = ""
+                                    maxAmountText = ""
+                                }
+                            ) {
+                                Text("重置全部筛选")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 筛选结果统计条
+        item {
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "匹配 ${filtered.size} 笔",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(
+                            text = "支 ${Formatters.formatCents(filteredExpense)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.expense
+                        )
+                        Text(
+                            text = "收 ${Formatters.formatCents(filteredIncome)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.income
+                        )
+                    }
+                }
+            }
+        }
+
+        if (filtered.isEmpty()) {
+            item {
+                EmptyBillCard(
+                    message = "没有找到符合条件的账单",
+                    subMessage = "尝试更换关键词或放宽筛选条件"
+                )
+            }
+        } else {
+            items(filtered, key = { it.id }) { tx ->
+                TransactionRowCard(
+                    transaction = tx,
+                    showFullDate = true,
+                    onClick = { onTransactionClick(tx) }
+                )
+            }
+        }
+    }
+}

@@ -5,6 +5,9 @@ import android.net.Uri
 import com.pocketledger.app.data.BudgetBackupSnapshot
 import com.pocketledger.app.data.BudgetPreferences
 import com.pocketledger.app.data.CategoryPreferences
+import com.pocketledger.app.data.RecurringBill
+import com.pocketledger.app.data.RecurringBillPreferences
+import com.pocketledger.app.data.RecurringFrequency
 import com.pocketledger.app.data.ThemeMode
 import com.pocketledger.app.data.ThemePreferences
 import com.pocketledger.app.data.TransactionDao
@@ -19,6 +22,7 @@ import java.nio.charset.StandardCharsets
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 
 data class RestoreResult(
     val importedTransactions: Int,
@@ -28,7 +32,7 @@ data class RestoreResult(
 
 object BackupManager {
 
-    private const val BACKUP_FORMAT_VERSION = 2
+    private const val BACKUP_FORMAT_VERSION = 4
 
     fun suggestedJsonFileName(): String {
         val date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
@@ -46,10 +50,12 @@ object BackupManager {
         dao: TransactionDao,
         budgetPrefs: BudgetPreferences,
         categoryPrefs: CategoryPreferences,
-        themePrefs: ThemePreferences
+        themePrefs: ThemePreferences,
+        recurringPrefs: RecurringBillPreferences
     ): Int {
         val transactions = dao.getAllTransactionsOnce()
         val budgetSnapshot = budgetPrefs.exportSnapshot()
+        val recurringBills = recurringPrefs.getAll()
 
         val root = JSONObject().apply {
             put("app", "PocketLedger")
@@ -65,6 +71,8 @@ object BackupManager {
                 JSONObject().apply {
                     put("defaultBudgetInCents", budgetSnapshot.defaultBudgetInCents)
                     put("warningThresholdPercent", budgetSnapshot.warningThresholdPercent)
+                    put("isCustomCycle", budgetSnapshot.isCustomCycle)
+                    put("customStartDay", budgetSnapshot.customStartDay)
                     put(
                         "monthOverrides",
                         JSONObject().apply {
@@ -79,6 +87,26 @@ object BackupManager {
                     )
                 }
             )
+
+            val recurringArr = JSONArray()
+            recurringBills.forEach { b ->
+                recurringArr.put(
+                    JSONObject().apply {
+                        put("id", b.id)
+                        put("title", b.title)
+                        put("type", b.type)
+                        put("amountInCents", b.amountInCents)
+                        put("category", b.category)
+                        put("note", b.note)
+                        put("frequency", b.frequency.key)
+                        put("dayOfPeriod", b.dayOfPeriod)
+                        put("autoPost", b.autoPost)
+                        put("enabled", b.enabled)
+                        put("nextDueDateEpochDay", b.nextDueDateEpochDay)
+                    }
+                )
+            }
+            put("recurringBills", recurringArr)
 
             val txArray = JSONArray()
             transactions.forEach { tx ->
@@ -113,6 +141,7 @@ object BackupManager {
         budgetPrefs: BudgetPreferences,
         categoryPrefs: CategoryPreferences,
         themePrefs: ThemePreferences,
+        recurringPrefs: RecurringBillPreferences,
         replaceExisting: Boolean
     ): RestoreResult {
         val stream = context.contentResolver.openInputStream(uri)
@@ -233,7 +262,12 @@ object BackupManager {
                             BudgetPreferences.DEFAULT_WARNING_THRESHOLD
                         ),
                         monthOverrides = overrides,
-                        categoryBudgets = catBudgets
+                        categoryBudgets = catBudgets,
+                        isCustomCycle = bObj.optBoolean("isCustomCycle", false),
+                        customStartDay = bObj.optInt(
+                            "customStartDay",
+                            BudgetPreferences.DEFAULT_CUSTOM_START_DAY
+                        )
                     )
                 )
             } else {
@@ -253,9 +287,48 @@ object BackupManager {
                         },
                         warningThresholdPercent = current.warningThresholdPercent,
                         monthOverrides = mergedOverrides,
-                        categoryBudgets = mergedCat
+                        categoryBudgets = mergedCat,
+                        isCustomCycle = current.isCustomCycle,
+                        customStartDay = current.customStartDay
                     )
                 )
+            }
+            restoredSettings = true
+        }
+
+        root.optJSONArray("recurringBills")?.let { arr ->
+            val imported = mutableListOf<RecurringBill>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val type = o.optString("type").trim()
+                val amount = o.optLong("amountInCents", 0L)
+                val cat = o.optString("category").trim()
+                if ((type == TransactionEntity.TYPE_EXPENSE || type == TransactionEntity.TYPE_INCOME) &&
+                    amount > 0L && cat.isNotEmpty()
+                ) {
+                    imported.add(
+                        RecurringBill(
+                            id = o.optString("id").ifBlank { UUID.randomUUID().toString() },
+                            title = o.optString("title").ifBlank { cat },
+                            type = type,
+                            amountInCents = amount,
+                            category = cat,
+                            note = o.optString("note", ""),
+                            frequency = RecurringFrequency.fromKey(o.optString("frequency")),
+                            dayOfPeriod = o.optInt("dayOfPeriod", 1),
+                            autoPost = o.optBoolean("autoPost", false),
+                            enabled = o.optBoolean("enabled", true),
+                            nextDueDateEpochDay = o.optLong("nextDueDateEpochDay", LocalDate.now().toEpochDay())
+                        )
+                    )
+                }
+            }
+            if (replaceExisting) {
+                recurringPrefs.saveAll(imported)
+            } else if (imported.isNotEmpty()) {
+                val existingIds = recurringPrefs.getAll().map { it.id }.toSet()
+                val merged = recurringPrefs.getAll() + imported.filterNot { it.id in existingIds }
+                recurringPrefs.saveAll(merged)
             }
             restoredSettings = true
         }
@@ -280,7 +353,6 @@ object BackupManager {
         val stream = context.contentResolver.openOutputStream(uri)
             ?: throw IllegalStateException("无法打开目标文件")
         stream.use { out ->
-            // UTF-8 BOM 确保 Windows Excel 直接双击打开中文不乱码
             out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
             OutputStreamWriter(out, StandardCharsets.UTF_8).use { writer ->
                 writer.appendLine("时间,类型,原因分类,金额(元),备注")

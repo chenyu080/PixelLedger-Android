@@ -28,7 +28,7 @@ interface TransactionDao {
 
     @Query(
         """
-        SELECT category, SUM(amountInCents) AS totalCents
+        SELECT category, SUM(amountInCents) AS totalCents, COUNT(*) AS count
         FROM transactions
         WHERE type = :type AND timestamp >= :startTime AND timestamp < :endTime
         GROUP BY category

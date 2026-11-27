@@ -1,7 +1,7 @@
 package com.pocketledger.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,14 +18,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,19 +38,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pocketledger.app.data.BillingCycleConfig
+import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetSummary
 import com.pocketledger.app.data.CategoryBudgetStatus
 import com.pocketledger.app.data.CategoryTotal
 import com.pocketledger.app.data.TransactionEntity
 import com.pocketledger.app.ui.theme.LocalLedgerColors
 import java.time.Instant
-import java.time.YearMonth
 import java.time.ZoneId
-import java.util.Locale
 
 @Composable
 fun MonthlyScreen(
-    selectedMonth: YearMonth,
+    selectedPeriod: BillingPeriod,
+    billingCycleConfig: BillingCycleConfig,
     transactions: List<TransactionEntity>,
     expenseByCategory: List<CategoryTotal>,
     incomeByCategory: List<CategoryTotal>,
@@ -59,13 +60,14 @@ fun MonthlyScreen(
     onPreviousMonth: () -> Unit,
     onNextMonth: () -> Unit,
     onBackToCurrentMonth: () -> Unit,
+    onBillingCycleClick: () -> Unit,
     onEditBudgetClick: () -> Unit,
     onAddCategoryBudgetClick: () -> Unit,
     onEditCategoryBudgetClick: (CategoryBudgetStatus) -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val colors = LocalLedgerColors.current
-    var showExpenseStats by remember { mutableStateOf(true) }
+    var filterCategory by remember(selectedPeriod) { mutableStateOf<String?>(null) }
 
     val totalExpense = remember(transactions) {
         transactions.filter { it.isExpense }.sumOf { it.amountInCents }
@@ -74,19 +76,18 @@ fun MonthlyScreen(
         transactions.filter { !it.isExpense }.sumOf { it.amountInCents }
     }
     val netBalance = totalIncome - totalExpense
-    val isCurrentMonth = selectedMonth == YearMonth.now()
+    val isCurrentPeriod = selectedPeriod.isCurrent()
 
-    val groupedByDay = remember(transactions) {
+    val displayedTransactions = remember(transactions, filterCategory) {
+        if (filterCategory == null) transactions else transactions.filter { it.category == filterCategory }
+    }
+
+    val groupedByDay = remember(displayedTransactions) {
         val zone = ZoneId.systemDefault()
-        transactions
+        displayedTransactions
             .groupBy { Instant.ofEpochMilli(it.timestamp).atZone(zone).toLocalDate() }
             .toSortedMap(compareByDescending { it })
     }
-
-    val activeCategories = if (showExpenseStats) expenseByCategory else incomeByCategory
-    val activeTotal = if (showExpenseStats) totalExpense else totalIncome
-    val activeType = if (showExpenseStats) TransactionEntity.TYPE_EXPENSE else TransactionEntity.TYPE_INCOME
-    val activeColor = if (showExpenseStats) colors.expense else colors.income
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -98,43 +99,93 @@ fun MonthlyScreen(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 8.dp, vertical = 8.dp)
                 ) {
-                    IconButton(onClick = onPreviousMonth) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "上个月"
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(onClick = onPreviousMonth) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                                contentDescription = "上一账期"
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            val currentTag = if (isCurrentPeriod) {
+                                if (selectedPeriod.isCustomCycle) " · 本期" else " · 本月"
+                            } else {
+                                ""
+                            }
+                            Text(
+                                text = Formatters.formatPeriodTitle(selectedPeriod) + currentTag,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "${Formatters.formatPeriodRange(selectedPeriod)}（${selectedPeriod.totalDays}天）",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textSecondary
+                            )
+                        }
+
+                        IconButton(onClick = onNextMonth) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = "下一账期"
+                            )
+                        }
                     }
 
-                    Text(
-                        text = Formatters.formatMonth(selectedMonth) + if (isCurrentMonth) " · 本月" else "",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    IconButton(onClick = onNextMonth) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "下个月"
-                        )
-                    }
-                }
-
-                if (!isCurrentMonth) {
-                    Box(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 8.dp),
-                        contentAlignment = Alignment.Center
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = onBackToCurrentMonth) {
-                            Text("回到本月")
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.brandAccent.copy(alpha = 0.12f),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable(onClick = onBillingCycleClick)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.DateRange,
+                                    contentDescription = null,
+                                    tint = colors.brandAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = if (billingCycleConfig.isCustomCycle) {
+                                        "自定义账期：每月${billingCycleConfig.effectiveStartDay}日开始 · 切换"
+                                    } else {
+                                        "固定每月1日开始 · 切换"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.brandAccent
+                                )
+                            }
+                        }
+
+                        if (!isCurrentPeriod) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            TextButton(onClick = onBackToCurrentMonth) {
+                                Text(if (selectedPeriod.isCustomCycle) "回到本期" else "回到本月")
+                            }
                         }
                     }
                 }
@@ -143,7 +194,7 @@ fun MonthlyScreen(
 
         item {
             SummaryCard(
-                title = "月度收支概览",
+                title = if (selectedPeriod.isCustomCycle) "本账期收支概览" else "月度收支概览",
                 expenseCents = totalExpense,
                 incomeCents = totalIncome,
                 balanceCents = netBalance,
@@ -166,123 +217,61 @@ fun MonthlyScreen(
             )
         }
 
+        // 账期消费趋势图（支持柱状图 / 折线图切换 + 点击查看每日详情）
         item {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = "分类原因占比",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(
-                                selected = showExpenseStats,
-                                onClick = { showExpenseStats = true },
-                                label = { Text("支出") }
-                            )
-                            FilterChip(
-                                selected = !showExpenseStats,
-                                onClick = { showExpenseStats = false },
-                                label = { Text("收入") }
-                            )
-                        }
-                    }
+            SpendingTrendChartCard(
+                title = if (selectedPeriod.isCustomCycle) "账期消费趋势图" else "本月消费趋势图",
+                startDate = selectedPeriod.startDate,
+                endDateInclusive = selectedPeriod.endDateInclusive,
+                transactions = transactions,
+                elapsedDaysForAverage = if (budgetSummary.elapsedDays > 0) budgetSummary.elapsedDays else selectedPeriod.totalDays,
+                dailyBudgetReferenceCents = budgetSummary.plannedDailyBudgetInCents,
+                defaultLineMode = false
+            )
+        }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    if (activeCategories.isEmpty() || activeTotal == 0L) {
-                        Text(
-                            text = if (showExpenseStats) "本月暂无支出数据" else "本月暂无收入数据",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.textSecondary,
-                            modifier = Modifier.padding(vertical = 12.dp)
-                        )
-                    } else {
-                        activeCategories.forEachIndexed { index, item ->
-                            val ratio = (item.totalCents.toFloat() / activeTotal.toFloat()).coerceIn(0f, 1f)
-                            val percentText = String.format(Locale.US, "%.1f%%", ratio * 100f)
-
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(
-                                        imageVector = Categories.iconFor(item.category, activeType),
-                                        contentDescription = null,
-                                        tint = activeColor,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = item.category,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Medium,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = percentText,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = colors.textSecondary
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = Formatters.formatCents(item.totalCents),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = activeColor
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                LinearProgressIndicator(
-                                    progress = { ratio },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(7.dp)
-                                        .clip(RoundedCornerShape(50)),
-                                    color = activeColor,
-                                    trackColor = activeColor.copy(alpha = 0.14f)
-                                )
-                            }
-
-                            if (index < activeCategories.lastIndex) {
-                                Spacer(modifier = Modifier.height(12.dp))
-                            }
-                        }
-                    }
-                }
-            }
+        // 本账期 / 本月各类消费总和统计
+        item {
+            CategoryTotalsCard(
+                title = if (selectedPeriod.isCustomCycle) "本账期各类消费总和" else "本月各类消费总和",
+                expenseByCategory = expenseByCategory,
+                incomeByCategory = incomeByCategory,
+                selectedFilterCategory = filterCategory,
+                onToggleFilterCategory = { filterCategory = it }
+            )
         }
 
         if (transactions.isEmpty()) {
             item {
                 EmptyBillCard(
-                    message = "这个月还没有账单记录",
+                    message = "这个账期还没有账单记录",
                     subMessage = "点击右下角「记一笔」开始记录吧"
                 )
             }
         } else {
             item {
-                Text(
-                    text = "按日账单明细",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (filterCategory == null) {
+                            "按日账单明细"
+                        } else {
+                            "已筛选「$filterCategory」（${displayedTransactions.size} 笔）"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textSecondary
+                    )
+                    if (filterCategory != null) {
+                        TextButton(onClick = { filterCategory = null }) {
+                            Text("显示全部")
+                        }
+                    }
+                }
             }
 
             groupedByDay.forEach { (date, dayList) ->

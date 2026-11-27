@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.pocketledger.app.data.BudgetSummary
+import com.pocketledger.app.data.CategoryTotal
 import com.pocketledger.app.data.TransactionEntity
 import com.pocketledger.app.ui.theme.LocalLedgerColors
 import java.time.Instant
@@ -59,16 +61,21 @@ import java.time.ZoneOffset
 fun DailyScreen(
     selectedDate: LocalDate,
     transactions: List<TransactionEntity>,
+    expenseByCategory: List<CategoryTotal>,
+    incomeByCategory: List<CategoryTotal>,
     monthBudgetSummary: BudgetSummary,
+    pendingRecurringCount: Int,
     onPreviousDay: () -> Unit,
     onNextDay: () -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onBackToToday: () -> Unit,
     onBudgetBannerClick: () -> Unit,
+    onPendingRecurringClick: () -> Unit,
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val colors = LocalLedgerColors.current
     var showDatePicker by remember { mutableStateOf(false) }
+    var filterCategory by remember(selectedDate) { mutableStateOf<String?>(null) }
 
     val totalExpense = remember(transactions) {
         transactions.filter { it.isExpense }.sumOf { it.amountInCents }
@@ -79,11 +86,49 @@ fun DailyScreen(
     val netBalance = totalIncome - totalExpense
     val isToday = selectedDate == LocalDate.now()
 
+    val displayedTransactions = remember(transactions, filterCategory) {
+        if (filterCategory == null) transactions else transactions.filter { it.category == filterCategory }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        if (pendingRecurringCount > 0) {
+            item {
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = colors.warningSoftBg),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onPendingRecurringClick)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.EventRepeat,
+                            contentDescription = null,
+                            tint = colors.warning,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "有 $pendingRecurringCount 笔周期固定账单已到期，点击一键确认入账",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.warningText,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+        }
+
         if (monthBudgetSummary.hasBudget) {
             item {
                 CompactBudgetAlertBanner(
@@ -166,6 +211,18 @@ fun DailyScreen(
             )
         }
 
+        if (transactions.isNotEmpty()) {
+            item {
+                CategoryTotalsCard(
+                    title = "当日各类消费总和",
+                    expenseByCategory = expenseByCategory,
+                    incomeByCategory = incomeByCategory,
+                    selectedFilterCategory = filterCategory,
+                    onToggleFilterCategory = { filterCategory = it }
+                )
+            }
+        }
+
         if (transactions.isEmpty()) {
             item {
                 EmptyBillCard(
@@ -175,15 +232,31 @@ fun DailyScreen(
             }
         } else {
             item {
-                Text(
-                    text = "账单明细（点击可编辑或删除）",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = colors.textSecondary,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp, top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (filterCategory == null) {
+                            "账单明细（点击可编辑或删除）"
+                        } else {
+                            "已筛选「$filterCategory」（${displayedTransactions.size} 笔）"
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = colors.textSecondary
+                    )
+                    if (filterCategory != null) {
+                        TextButton(onClick = { filterCategory = null }) {
+                            Text("显示全部")
+                        }
+                    }
+                }
             }
 
-            items(transactions, key = { it.id }) { item ->
+            items(displayedTransactions, key = { it.id }) { item ->
                 TransactionRowCard(
                     transaction = item,
                     showFullDate = false,

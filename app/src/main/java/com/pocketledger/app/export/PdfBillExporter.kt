@@ -9,6 +9,7 @@ import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import androidx.core.content.FileProvider
+import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetAlertLevel
 import com.pocketledger.app.data.BudgetSummary
 import com.pocketledger.app.data.CategoryBudgetStatus
@@ -20,7 +21,6 @@ import java.io.FileOutputStream
 import java.io.OutputStream
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -39,6 +39,8 @@ data class BillExportReport(
         fun forDaily(
             date: LocalDate,
             transactions: List<TransactionEntity>,
+            expenseByCategory: List<CategoryTotal> = emptyList(),
+            incomeByCategory: List<CategoryTotal> = emptyList(),
             budgetSummary: BudgetSummary?
         ): BillExportReport {
             val fileDate = date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
@@ -47,24 +49,47 @@ data class BillExportReport(
                 periodLabel = Formatters.formatDate(date),
                 suggestedFileName = "像素记账_日账单_$fileDate.pdf",
                 transactions = transactions,
+                expenseByCategory = expenseByCategory,
+                incomeByCategory = incomeByCategory,
                 budgetSummary = budgetSummary,
                 showDateInRow = false
             )
         }
 
+        fun forWeekly(
+            weekStart: LocalDate,
+            transactions: List<TransactionEntity>,
+            expenseByCategory: List<CategoryTotal>,
+            incomeByCategory: List<CategoryTotal>
+        ): BillExportReport {
+            val fileDate = weekStart.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
+            return BillExportReport(
+                title = "像素记账 · 每周账单报表",
+                periodLabel = "${weekStart.year}年 ${Formatters.formatWeekRange(weekStart)}",
+                suggestedFileName = "像素记账_周账单_$fileDate.pdf",
+                transactions = transactions,
+                expenseByCategory = expenseByCategory,
+                incomeByCategory = incomeByCategory,
+                budgetSummary = null,
+                showDateInRow = true
+            )
+        }
+
         fun forMonthly(
-            month: YearMonth,
+            period: BillingPeriod,
             transactions: List<TransactionEntity>,
             expenseByCategory: List<CategoryTotal>,
             incomeByCategory: List<CategoryTotal>,
             budgetSummary: BudgetSummary,
             categoryBudgetStatuses: List<CategoryBudgetStatus>
         ): BillExportReport {
-            val fileMonth = month.format(DateTimeFormatter.ofPattern("yyyy-MM", Locale.US))
+            val fileMonth = period.anchorMonth.format(DateTimeFormatter.ofPattern("yyyy-MM", Locale.US))
+            val reportTitle = if (period.isCustomCycle) "像素记账 · 账期账单报表" else "像素记账 · 月度账单报表"
+            val filePrefix = if (period.isCustomCycle) "像素记账_账期账单_" else "像素记账_月账单_"
             return BillExportReport(
-                title = "像素记账 · 月度账单报表",
-                periodLabel = Formatters.formatMonth(month),
-                suggestedFileName = "像素记账_月账单_$fileMonth.pdf",
+                title = reportTitle,
+                periodLabel = Formatters.formatPeriodWithRange(period),
+                suggestedFileName = "$filePrefix$fileMonth.pdf",
                 transactions = transactions,
                 expenseByCategory = expenseByCategory,
                 incomeByCategory = incomeByCategory,
@@ -292,11 +317,11 @@ object PdfBillExporter {
 
         private fun drawBudgetSection() {
             val budget = report.budgetSummary ?: return
-            val monthName = Formatters.formatMonth(budget.yearMonth)
+            val periodName = Formatters.formatPeriodTitle(budget.period)
             val dailyUsedStr = Formatters.formatCents(budget.dailyAverageSpentInCents)
             val elapsedDesc = when {
                 budget.isCurrentMonth -> "已过 ${budget.elapsedDays} 天"
-                budget.isPastMonth -> "全月 ${budget.totalDaysInMonth} 天"
+                budget.isPastMonth -> "全期 ${budget.totalDaysInMonth} 天"
                 else -> "尚未开始"
             }
 
@@ -308,7 +333,7 @@ object PdfBillExporter {
                 canvas.drawRoundRect(boxRect, 8f, 8f, fillPaint)
                 bodyPaint.color = colorTextDark
                 canvas.drawText(
-                    "$monthName 日均使用额度：$dailyUsedStr（$elapsedDesc）    |    未设置月度预算",
+                    "$periodName 日均使用额度：$dailyUsedStr（$elapsedDesc）    |    未设置账期预算",
                     MARGIN_X + 12f,
                     cursorY + 19f,
                     bodyPaint
@@ -337,12 +362,12 @@ object PdfBillExporter {
             }
 
             val remainingDailyLabel = when {
-                budget.isPastMonth -> "本月已结束"
+                budget.isPastMonth -> "本期已结束"
                 budget.remainingDailyAvailableInCents != null -> {
                     val dayTag = if (budget.isCurrentMonth) {
                         "含今日剩 ${budget.remainingDays} 天"
                     } else {
-                        "全月 ${budget.remainingDays} 天"
+                        "全期 ${budget.remainingDays} 天"
                     }
                     "${Formatters.formatCents(budget.remainingDailyAvailableInCents!!)}/天（$dayTag）"
                 }
@@ -354,7 +379,7 @@ object PdfBillExporter {
             canvas.drawRoundRect(boxRect, 8f, 8f, fillPaint)
 
             val usageStr = String.format(Locale.US, "%.1f%%", budget.usagePercent)
-            val titleText = "$monthName 月度预算：${Formatters.formatCents(budget.budgetInCents)}    已支出：${Formatters.formatCents(budget.spentInCents)}（$usageStr）"
+            val titleText = "$periodName 账期预算：${Formatters.formatCents(budget.budgetInCents)}    已支出：${Formatters.formatCents(budget.spentInCents)}（$usageStr）"
             bodyPaint.color = colorTextDark
             bodyPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             canvas.drawText(titleText, MARGIN_X + 12f, cursorY + 19f, bodyPaint)

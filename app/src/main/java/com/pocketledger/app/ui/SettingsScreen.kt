@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,11 +20,14 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -38,6 +40,7 @@ import androidx.compose.material3.InputChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -49,18 +52,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pocketledger.app.data.BillingCycleConfig
+import com.pocketledger.app.data.BillingPeriod
+import com.pocketledger.app.data.RecurringBill
 import com.pocketledger.app.data.ThemeMode
 import com.pocketledger.app.data.TransactionEntity
 import com.pocketledger.app.ui.theme.LocalLedgerColors
+import java.time.LocalDate
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
+    billingCycleConfig: BillingCycleConfig,
+    recurringBills: List<RecurringBill>,
     expenseCategories: List<String>,
     incomeCategories: List<String>,
     totalTransactionCount: Int,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onBillingCycleClick: () -> Unit,
+    onRecurringBillsClick: () -> Unit,
     onAddCategory: (type: String, name: String) -> Boolean,
     onRemoveCategory: (type: String, name: String) -> Boolean,
     onResetCategories: (type: String) -> Unit,
@@ -80,12 +91,175 @@ fun SettingsScreen(
     val activeType = if (managingExpense) TransactionEntity.TYPE_EXPENSE else TransactionEntity.TYPE_INCOME
     val activeList = if (managingExpense) expenseCategories else incomeCategories
 
+    val currentPeriod = remember(billingCycleConfig) {
+        BillingPeriod.containing(LocalDate.now(), billingCycleConfig.effectiveStartDay)
+    }
+    val activeRecurringCount = remember(recurringBills) {
+        recurringBills.count { it.enabled }
+    }
+    val nextRecurringDate = remember(recurringBills) {
+        recurringBills.filter { it.enabled }.minByOrNull { it.nextDueDateEpochDay }?.nextDueDate
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. 深色模式设置
+        // 1. 周期性固定账单
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onRecurringBillsClick)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.EventRepeat,
+                                contentDescription = null,
+                                tint = colors.brandAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "周期性固定账单",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.brandAccent.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Tune,
+                                    contentDescription = null,
+                                    tint = colors.brandAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "管理 (${recurringBills.size})",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.brandAccent
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (activeRecurringCount == 0) {
+                            "尚未启用周期账单，可设置房租、话费、会员订阅或每月固定生活费。"
+                        } else {
+                            val nextStr = nextRecurringDate?.let { Formatters.formatDate(it) } ?: "-"
+                            "已启用 $activeRecurringCount 项周期规则 · 最近到期：$nextStr"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        }
+
+        // 2. 账期计算模式（固定每月1日开始 vs 自定义起始日）
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onBillingCycleClick)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.DateRange,
+                                contentDescription = null,
+                                tint = colors.brandAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "账期计算模式",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.brandAccent.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Tune,
+                                    contentDescription = null,
+                                    tint = colors.brandAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "切换模式",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.brandAccent
+                                )
+                            }
+                        }
+                    }
+
+                    Text(
+                        text = if (billingCycleConfig.isCustomCycle) {
+                            "当前模式：自定义账期（每月 ${billingCycleConfig.effectiveStartDay} 日开始）"
+                        } else {
+                            "当前模式：自然月（固定每月 1 日开始）"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium
+                    )
+
+                    Text(
+                        text = "本账期范围：${Formatters.formatPeriodRange(currentPeriod)}（共 ${currentPeriod.totalDays} 天）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary
+                    )
+                }
+            }
+        }
+
+        // 3. 深色模式设置
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -132,7 +306,7 @@ fun SettingsScreen(
             }
         }
 
-        // 2. 自定义添加与删除消费/收入分类
+        // 4. 自定义添加与删除消费/收入分类
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -263,7 +437,7 @@ fun SettingsScreen(
             }
         }
 
-        // 3. 数据备份与恢复（JSON 完整备份 + CSV 表格导出）
+        // 5. 数据备份与恢复
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -281,7 +455,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "当前本地共保存 $totalTransactionCount 笔账单。JSON 备份包含全部账单、自定义分类与预算设置，可用于换机迁移。",
+                        text = "当前本地共保存 $totalTransactionCount 笔账单。JSON 备份包含全部账单、周期账单、账期模式、自定义分类与预算设置。",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -333,7 +507,7 @@ fun SettingsScreen(
             }
         }
 
-        // 4. 安卓桌面小组件使用提示
+        // 6. 安卓桌面小组件使用提示
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -359,7 +533,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "长按手机主屏幕空白处 → 点击「微件 / 小组件」→ 找到「像素记账」，即可在桌面实时查看本月剩余日均可用额度，并点击「+ 记一笔」秒速记账。",
+                            text = "长按手机主屏幕空白处 → 点击「微件 / 小组件」→ 找到「像素记账」，即可在桌面实时查看本账期剩余日均可用额度，并点击「+ 记一笔」秒速记账。",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )

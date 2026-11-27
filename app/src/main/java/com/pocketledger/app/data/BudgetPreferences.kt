@@ -55,17 +55,22 @@ data class BudgetBackupSnapshot(
     val defaultBudgetInCents: Long,
     val warningThresholdPercent: Int,
     val monthOverrides: Map<String, Long>,
-    val categoryBudgets: Map<String, Long>
+    val categoryBudgets: Map<String, Long>,
+    val isCustomCycle: Boolean = false,
+    val customStartDay: Int = 15
 )
 
 data class BudgetSummary(
-    val yearMonth: YearMonth,
+    val period: BillingPeriod,
     val budgetInCents: Long,
     val spentInCents: Long,
     val warningThresholdPercent: Int,
     val isCustomForMonth: Boolean,
     val referenceDate: LocalDate = LocalDate.now()
 ) {
+    val yearMonth: YearMonth
+        get() = period.anchorMonth
+
     val hasBudget: Boolean
         get() = budgetInCents > 0L
 
@@ -91,33 +96,22 @@ data class BudgetSummary(
         }
 
     val totalDaysInMonth: Int
-        get() = yearMonth.lengthOfMonth()
-
-    private val currentYearMonth: YearMonth
-        get() = YearMonth.from(referenceDate)
+        get() = period.totalDays
 
     val isCurrentMonth: Boolean
-        get() = yearMonth == currentYearMonth
+        get() = period.isCurrent(referenceDate)
 
     val isPastMonth: Boolean
-        get() = yearMonth.isBefore(currentYearMonth)
+        get() = period.isPast(referenceDate)
 
     val isFutureMonth: Boolean
-        get() = yearMonth.isAfter(currentYearMonth)
+        get() = period.isFuture(referenceDate)
 
     val elapsedDays: Int
-        get() = when {
-            isPastMonth -> totalDaysInMonth
-            isCurrentMonth -> referenceDate.dayOfMonth
-            else -> 0
-        }
+        get() = period.elapsedDays(referenceDate)
 
     val remainingDays: Int
-        get() = when {
-            isPastMonth -> 0
-            isCurrentMonth -> (totalDaysInMonth - referenceDate.dayOfMonth + 1).coerceAtLeast(1)
-            else -> totalDaysInMonth
-        }
+        get() = period.remainingDays(referenceDate)
 
     val dailyAverageSpentInCents: Long
         get() = when {
@@ -148,6 +142,28 @@ class BudgetPreferences(context: Context) {
         PREFS_NAME,
         Context.MODE_PRIVATE
     )
+
+    // ---- 账期计算模式（固定每月1日开始 vs 自定义起始日） ----
+
+    fun getBillingCycleConfig(): BillingCycleConfig {
+        val isCustom = prefs.getBoolean(KEY_IS_CUSTOM_CYCLE, false)
+        val day = prefs.getInt(KEY_CUSTOM_START_DAY, DEFAULT_CUSTOM_START_DAY).coerceIn(1, 31)
+        return BillingCycleConfig(
+            isCustomCycle = isCustom,
+            customStartDay = day
+        )
+    }
+
+    fun saveBillingCycleConfig(isCustomCycle: Boolean, customStartDay: Int) {
+        val safeDay = customStartDay.coerceIn(1, 31)
+        val effectiveCustom = isCustomCycle && safeDay > 1
+        prefs.edit()
+            .putBoolean(KEY_IS_CUSTOM_CYCLE, effectiveCustom)
+            .putInt(KEY_CUSTOM_START_DAY, if (safeDay > 1) safeDay else getBillingCycleConfig().customStartDay)
+            .apply()
+    }
+
+    // ---- 月度 / 账期总预算 ----
 
     fun getWarningThreshold(): Int {
         return prefs.getInt(KEY_WARNING_THRESHOLD, DEFAULT_WARNING_THRESHOLD).coerceIn(50, 99)
@@ -199,7 +215,7 @@ class BudgetPreferences(context: Context) {
         editor.apply()
     }
 
-    // ---- 分类独立预算（按月自动套用） ----
+    // ---- 分类独立预算（按账期自动套用） ----
 
     fun getCategoryBudgets(): Map<String, Long> {
         val raw = prefs.getString(KEY_CATEGORY_BUDGETS_JSON, null) ?: return emptyMap()
@@ -257,11 +273,14 @@ class BudgetPreferences(context: Context) {
                 overrides[k.removePrefix(MONTH_PREFIX)] = v
             }
         }
+        val cycle = getBillingCycleConfig()
         return BudgetBackupSnapshot(
             defaultBudgetInCents = prefs.getLong(KEY_DEFAULT_BUDGET, 0L),
             warningThresholdPercent = getWarningThreshold(),
             monthOverrides = overrides,
-            categoryBudgets = getCategoryBudgets()
+            categoryBudgets = getCategoryBudgets(),
+            isCustomCycle = cycle.isCustomCycle,
+            customStartDay = cycle.customStartDay
         )
     }
 
@@ -272,6 +291,8 @@ class BudgetPreferences(context: Context) {
             editor.putLong(KEY_DEFAULT_BUDGET, snapshot.defaultBudgetInCents)
         }
         editor.putInt(KEY_WARNING_THRESHOLD, snapshot.warningThresholdPercent.coerceIn(50, 99))
+        editor.putBoolean(KEY_IS_CUSTOM_CYCLE, snapshot.isCustomCycle && snapshot.customStartDay > 1)
+        editor.putInt(KEY_CUSTOM_START_DAY, snapshot.customStartDay.coerceIn(1, 31))
         snapshot.monthOverrides.forEach { (ym, cents) ->
             if (ym.isNotBlank()) {
                 editor.putLong(MONTH_PREFIX + ym, cents)
@@ -294,7 +315,10 @@ class BudgetPreferences(context: Context) {
         private const val KEY_DEFAULT_BUDGET = "default_monthly_budget_cents"
         private const val KEY_WARNING_THRESHOLD = "warning_threshold_percent"
         private const val KEY_CATEGORY_BUDGETS_JSON = "category_budgets_json"
+        private const val KEY_IS_CUSTOM_CYCLE = "billing_is_custom_cycle"
+        private const val KEY_CUSTOM_START_DAY = "billing_custom_start_day"
         private const val MONTH_PREFIX = "month_budget_"
         const val DEFAULT_WARNING_THRESHOLD = 80
+        const val DEFAULT_CUSTOM_START_DAY = 15
     }
 }

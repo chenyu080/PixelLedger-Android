@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pocketledger.app.data.AppDatabase
+import com.pocketledger.app.data.BillingCycleConfig
+import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetAlertLevel
 import com.pocketledger.app.data.BudgetAlertPayload
 import com.pocketledger.app.data.BudgetPreferences
@@ -12,6 +14,10 @@ import com.pocketledger.app.data.BudgetSummary
 import com.pocketledger.app.data.CategoryBudgetStatus
 import com.pocketledger.app.data.CategoryPreferences
 import com.pocketledger.app.data.CategoryTotal
+import com.pocketledger.app.data.DueRecurringOccurrence
+import com.pocketledger.app.data.RecurringBill
+import com.pocketledger.app.data.RecurringBillPreferences
+import com.pocketledger.app.data.RecurringSchedule
 import com.pocketledger.app.data.ThemeMode
 import com.pocketledger.app.data.ThemePreferences
 import com.pocketledger.app.data.TransactionEntity
@@ -30,10 +36,14 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.YearMonth
 import java.time.ZoneId
+import java.time.temporal.TemporalAdjusters
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class LedgerViewModel(application: Application) : AndroidViewModel(application) {
@@ -43,11 +53,35 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val budgetPrefs = BudgetPreferences(application)
     private val categoryPrefs = CategoryPreferences(application)
     private val themePrefs = ThemePreferences(application)
+    private val recurringPrefs = RecurringBillPreferences(application)
+
+    private val _recurringBills = MutableStateFlow(recurringPrefs.getAll())
+    val recurringBills: StateFlow<List<RecurringBill>> = _recurringBills.asStateFlow()
+
+    private val _pendingRecurringConfirmations = MutableStateFlow<List<DueRecurringOccurrence>>(emptyList())
+    val pendingRecurringConfirmations: StateFlow<List<DueRecurringOccurrence>> =
+        _pendingRecurringConfirmations.asStateFlow()
+
+    private val _autoPostNotice = MutableStateFlow<String?>(null)
+    val autoPostNotice: StateFlow<String?> = _autoPostNotice.asStateFlow()
+
+    private val _billingCycleConfig = MutableStateFlow(budgetPrefs.getBillingCycleConfig())
+    val billingCycleConfig: StateFlow<BillingCycleConfig> = _billingCycleConfig.asStateFlow()
 
     private val _selectedDate = MutableStateFlow(LocalDate.now())
     val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
 
-    private val _selectedMonth = MutableStateFlow(YearMonth.now())
+    private val _selectedWeekStart = MutableStateFlow(
+        LocalDate.now().with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    )
+    val selectedWeekStart: StateFlow<LocalDate> = _selectedWeekStart.asStateFlow()
+
+    private val _selectedMonth = MutableStateFlow(
+        BillingPeriod.containing(
+            LocalDate.now(),
+            budgetPrefs.getBillingCycleConfig().effectiveStartDay
+        ).anchorMonth
+    )
     val selectedMonth: StateFlow<YearMonth> = _selectedMonth.asStateFlow()
 
     private val _budgetRevision = MutableStateFlow(0)
@@ -64,8 +98,28 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _pendingBudgetAlert = MutableStateFlow<BudgetAlertPayload?>(null)
     val pendingBudgetAlert: StateFlow<BudgetAlertPayload?> = _pendingBudgetAlert.asStateFlow()
 
+    init {
+        processDueRecurringBills()
+    }
+
+    val selectedPeriod: StateFlow<BillingPeriod> = combine(
+        _selectedMonth,
+        _billingCycleConfig
+    ) { anchor, cycle ->
+        BillingPeriod(anchor, cycle.effectiveStartDay)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        BillingPeriod.containing(
+            LocalDate.now(),
+            budgetPrefs.getBillingCycleConfig().effectiveStartDay
+        )
+    )
+
     val allTransactions: StateFlow<List<TransactionEntity>> = dao.getAllTransactions()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- 日账单明细与分类总和 ----
 
     val dailyTransactions: StateFlow<List<TransactionEntity>> = _selectedDate
         .flatMapLatest { date ->
@@ -74,36 +128,75 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val monthlyTransactions: StateFlow<List<TransactionEntity>> = _selectedMonth
-        .flatMapLatest { month ->
-            val (start, end) = month.monthRangeMillis()
-            dao.getTransactionsBetween(start, end)
-        }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val monthlyExpenseByCategory: StateFlow<List<CategoryTotal>> = _selectedMonth
-        .flatMapLatest { month ->
-            val (start, end) = month.monthRangeMillis()
+    val dailyExpenseByCategory: StateFlow<List<CategoryTotal>> = _selectedDate
+        .flatMapLatest { date ->
+            val (start, end) = date.dayRangeMillis()
             dao.getCategoryTotals(TransactionEntity.TYPE_EXPENSE, start, end)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val monthlyIncomeByCategory: StateFlow<List<CategoryTotal>> = _selectedMonth
-        .flatMapLatest { month ->
-            val (start, end) = month.monthRangeMillis()
+    val dailyIncomeByCategory: StateFlow<List<CategoryTotal>> = _selectedDate
+        .flatMapLatest { date ->
+            val (start, end) = date.dayRangeMillis()
+            dao.getCategoryTotals(TransactionEntity.TYPE_INCOME, start, end)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- 周账单明细与分类总和 ----
+
+    val weeklyTransactions: StateFlow<List<TransactionEntity>> = _selectedWeekStart
+        .flatMapLatest { weekStart ->
+            val (start, end) = weekStart.weekRangeMillis()
+            dao.getTransactionsBetween(start, end)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val weeklyExpenseByCategory: StateFlow<List<CategoryTotal>> = _selectedWeekStart
+        .flatMapLatest { weekStart ->
+            val (start, end) = weekStart.weekRangeMillis()
+            dao.getCategoryTotals(TransactionEntity.TYPE_EXPENSE, start, end)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val weeklyIncomeByCategory: StateFlow<List<CategoryTotal>> = _selectedWeekStart
+        .flatMapLatest { weekStart ->
+            val (start, end) = weekStart.weekRangeMillis()
+            dao.getCategoryTotals(TransactionEntity.TYPE_INCOME, start, end)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- 月/账期明细与分类总和 ----
+
+    val monthlyTransactions: StateFlow<List<TransactionEntity>> = selectedPeriod
+        .flatMapLatest { period ->
+            val (start, end) = period.rangeMillis()
+            dao.getTransactionsBetween(start, end)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val monthlyExpenseByCategory: StateFlow<List<CategoryTotal>> = selectedPeriod
+        .flatMapLatest { period ->
+            val (start, end) = period.rangeMillis()
+            dao.getCategoryTotals(TransactionEntity.TYPE_EXPENSE, start, end)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val monthlyIncomeByCategory: StateFlow<List<CategoryTotal>> = selectedPeriod
+        .flatMapLatest { period ->
+            val (start, end) = period.rangeMillis()
             dao.getCategoryTotals(TransactionEntity.TYPE_INCOME, start, end)
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val monthlyBudgetSummary: StateFlow<BudgetSummary> = combine(
-        _selectedMonth,
+        selectedPeriod,
         monthlyTransactions,
         _budgetRevision
-    ) { month, transactions, _ ->
-        val config = budgetPrefs.getBudgetConfig(month)
+    ) { period, transactions, _ ->
+        val config = budgetPrefs.getBudgetConfig(period.anchorMonth)
         val spent = transactions.filter { it.isExpense }.sumOf { it.amountInCents }
         BudgetSummary(
-            yearMonth = month,
+            period = period,
             budgetInCents = config.budgetInCents,
             spentInCents = spent,
             warningThresholdPercent = config.warningThresholdPercent,
@@ -114,7 +207,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         BudgetSummary(
-            yearMonth = YearMonth.now(),
+            period = BillingPeriod.containing(
+                LocalDate.now(),
+                budgetPrefs.getBillingCycleConfig().effectiveStartDay
+            ),
             budgetInCents = 0L,
             spentInCents = 0L,
             warningThresholdPercent = BudgetPreferences.DEFAULT_WARNING_THRESHOLD,
@@ -139,21 +235,24 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         }.sortedByDescending { it.usageRatio }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    private val selectedDateMonthTransactions = _selectedDate
-        .map { YearMonth.from(it) }
-        .flatMapLatest { month ->
-            val (start, end) = month.monthRangeMillis()
-            dao.getTransactionsBetween(start, end).map { month to it }
-        }
+    private val selectedDatePeriodTransactions = combine(
+        _selectedDate,
+        _billingCycleConfig
+    ) { date, cycle ->
+        BillingPeriod.containing(date, cycle.effectiveStartDay)
+    }.flatMapLatest { period ->
+        val (start, end) = period.rangeMillis()
+        dao.getTransactionsBetween(start, end).map { period to it }
+    }
 
     val dailyMonthBudgetSummary: StateFlow<BudgetSummary> = combine(
-        selectedDateMonthTransactions,
+        selectedDatePeriodTransactions,
         _budgetRevision
-    ) { (month, transactions), _ ->
-        val config = budgetPrefs.getBudgetConfig(month)
+    ) { (period, transactions), _ ->
+        val config = budgetPrefs.getBudgetConfig(period.anchorMonth)
         val spent = transactions.filter { it.isExpense }.sumOf { it.amountInCents }
         BudgetSummary(
-            yearMonth = month,
+            period = period,
             budgetInCents = config.budgetInCents,
             spentInCents = spent,
             warningThresholdPercent = config.warningThresholdPercent,
@@ -164,7 +263,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope,
         SharingStarted.WhileSubscribed(5_000),
         BudgetSummary(
-            yearMonth = YearMonth.now(),
+            period = BillingPeriod.containing(
+                LocalDate.now(),
+                budgetPrefs.getBillingCycleConfig().effectiveStartDay
+            ),
             budgetInCents = 0L,
             spentInCents = 0L,
             warningThresholdPercent = BudgetPreferences.DEFAULT_WARNING_THRESHOLD,
@@ -172,7 +274,173 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         )
     )
 
-    // ---- 日期与月份切换 ----
+    // ---- 周期性固定账单 ----
+
+    fun processDueRecurringBills() {
+        viewModelScope.launch {
+            val today = LocalDate.now()
+            val zone = ZoneId.systemDefault()
+            val currentList = recurringPrefs.getAll().toMutableList()
+            val pendingManual = mutableListOf<DueRecurringOccurrence>()
+            var autoPostedCount = 0
+            var changed = false
+
+            for (idx in currentList.indices) {
+                val bill = currentList[idx]
+                if (!bill.enabled) continue
+
+                var dueDate = bill.nextDueDate
+                if (bill.autoPost) {
+                    var safety = 0
+                    while (!dueDate.isAfter(today) && safety < 12) {
+                        val ts = LocalDateTime.of(dueDate, LocalTime.of(9, 0))
+                            .atZone(zone)
+                            .toInstant()
+                            .toEpochMilli()
+                        dao.insert(
+                            TransactionEntity(
+                                id = 0L,
+                                type = bill.type,
+                                amountInCents = bill.amountInCents,
+                                category = bill.category,
+                                note = bill.note.ifBlank { bill.title },
+                                timestamp = ts
+                            )
+                        )
+                        autoPostedCount++
+                        dueDate = RecurringSchedule.nextAfter(dueDate, bill.frequency, bill.dayOfPeriod)
+                        safety++
+                        changed = true
+                    }
+                    if (safety > 0) {
+                        currentList[idx] = bill.copy(nextDueDateEpochDay = dueDate.toEpochDay())
+                    }
+                } else {
+                    if (!dueDate.isAfter(today)) {
+                        pendingManual.add(DueRecurringOccurrence(bill = bill, dueDate = dueDate))
+                    }
+                }
+            }
+
+            if (changed) {
+                recurringPrefs.saveAll(currentList)
+                _recurringBills.value = currentList
+                LedgerWidgetProvider.refreshAll(appContext)
+            }
+            if (autoPostedCount > 0) {
+                _autoPostNotice.value = "已自动入账 $autoPostedCount 笔周期固定账单"
+            }
+            _pendingRecurringConfirmations.value = pendingManual
+        }
+    }
+
+    fun consumeAutoPostNotice() {
+        _autoPostNotice.value = null
+    }
+
+    fun upsertRecurringBill(bill: RecurringBill) {
+        recurringPrefs.upsert(bill)
+        _recurringBills.value = recurringPrefs.getAll()
+        processDueRecurringBills()
+    }
+
+    fun deleteRecurringBill(id: String) {
+        recurringPrefs.delete(id)
+        _recurringBills.value = recurringPrefs.getAll()
+        _pendingRecurringConfirmations.value = _pendingRecurringConfirmations.value
+            .filterNot { it.bill.id == id }
+    }
+
+    fun confirmRecurringOccurrence(occurrence: DueRecurringOccurrence) {
+        viewModelScope.launch {
+            val zone = ZoneId.systemDefault()
+            val bill = occurrence.bill
+            val ts = LocalDateTime.of(occurrence.dueDate, LocalTime.now())
+                .atZone(zone)
+                .toInstant()
+                .toEpochMilli()
+            dao.insert(
+                TransactionEntity(
+                    id = 0L,
+                    type = bill.type,
+                    amountInCents = bill.amountInCents,
+                    category = bill.category,
+                    note = bill.note.ifBlank { bill.title },
+                    timestamp = ts
+                )
+            )
+            val nextDue = RecurringSchedule.nextAfter(
+                occurrence.dueDate,
+                bill.frequency,
+                bill.dayOfPeriod
+            )
+            recurringPrefs.upsert(bill.copy(nextDueDateEpochDay = nextDue.toEpochDay()))
+            _recurringBills.value = recurringPrefs.getAll()
+            LedgerWidgetProvider.refreshAll(appContext)
+            if (bill.isExpense) {
+                checkBudgetAlertsAfterExpense(bill.category, ts)
+            }
+            processDueRecurringBills()
+        }
+    }
+
+    fun skipRecurringOccurrence(occurrence: DueRecurringOccurrence) {
+        val bill = occurrence.bill
+        val nextDue = RecurringSchedule.nextAfter(
+            occurrence.dueDate,
+            bill.frequency,
+            bill.dayOfPeriod
+        )
+        recurringPrefs.upsert(bill.copy(nextDueDateEpochDay = nextDue.toEpochDay()))
+        _recurringBills.value = recurringPrefs.getAll()
+        processDueRecurringBills()
+    }
+
+    fun confirmAllPendingRecurring() {
+        viewModelScope.launch {
+            val list = _pendingRecurringConfirmations.value.toList()
+            val zone = ZoneId.systemDefault()
+            list.forEach { occ ->
+                val bill = occ.bill
+                val ts = LocalDateTime.of(occ.dueDate, LocalTime.now())
+                    .atZone(zone)
+                    .toInstant()
+                    .toEpochMilli()
+                dao.insert(
+                    TransactionEntity(
+                        id = 0L,
+                        type = bill.type,
+                        amountInCents = bill.amountInCents,
+                        category = bill.category,
+                        note = bill.note.ifBlank { bill.title },
+                        timestamp = ts
+                    )
+                )
+                val nextDue = RecurringSchedule.nextAfter(
+                    occ.dueDate,
+                    bill.frequency,
+                    bill.dayOfPeriod
+                )
+                recurringPrefs.upsert(bill.copy(nextDueDateEpochDay = nextDue.toEpochDay()))
+            }
+            _recurringBills.value = recurringPrefs.getAll()
+            LedgerWidgetProvider.refreshAll(appContext)
+            processDueRecurringBills()
+        }
+    }
+
+    fun postRecurringBillNow(bill: RecurringBill) {
+        saveTransaction(
+            existingId = 0L,
+            type = bill.type,
+            amountInCents = bill.amountInCents,
+            category = bill.category,
+            note = bill.note.ifBlank { bill.title },
+            timestamp = System.currentTimeMillis()
+        )
+    }
+
+    // ---- 日期、周与账期切换 ----
 
     fun selectDate(date: LocalDate) {
         _selectedDate.value = date
@@ -186,12 +454,34 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _selectedDate.value = LocalDate.now()
     }
 
+    fun shiftWeek(weeks: Long) {
+        _selectedWeekStart.value = _selectedWeekStart.value.plusWeeks(weeks)
+    }
+
+    fun selectCurrentWeek() {
+        _selectedWeekStart.value = LocalDate.now()
+            .with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    }
+
     fun shiftMonth(months: Long) {
         _selectedMonth.value = _selectedMonth.value.plusMonths(months)
     }
 
     fun selectCurrentMonth() {
-        _selectedMonth.value = YearMonth.now()
+        val startDay = _billingCycleConfig.value.effectiveStartDay
+        _selectedMonth.value = BillingPeriod.containing(LocalDate.now(), startDay).anchorMonth
+    }
+
+    fun saveBillingCycle(isCustomCycle: Boolean, customStartDay: Int) {
+        budgetPrefs.saveBillingCycleConfig(isCustomCycle, customStartDay)
+        val updated = budgetPrefs.getBillingCycleConfig()
+        _billingCycleConfig.value = updated
+        _selectedMonth.value = BillingPeriod.containing(
+            LocalDate.now(),
+            updated.effectiveStartDay
+        ).anchorMonth
+        _budgetRevision.value += 1
+        LedgerWidgetProvider.refreshAll(appContext)
     }
 
     // ---- 主题模式 ----
@@ -229,7 +519,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _incomeCategories.value = categoryPrefs.getIncomeCategories()
     }
 
-    // ---- 月度总预算与分类独立预算 ----
+    // ---- 账期总预算与分类独立预算 ----
 
     fun saveMonthlyBudget(
         month: YearMonth,
@@ -313,7 +603,8 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 dao = dao,
                 budgetPrefs = budgetPrefs,
                 categoryPrefs = categoryPrefs,
-                themePrefs = themePrefs
+                themePrefs = themePrefs,
+                recurringPrefs = recurringPrefs
             )
         }
     }
@@ -328,10 +619,18 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     budgetPrefs = budgetPrefs,
                     categoryPrefs = categoryPrefs,
                     themePrefs = themePrefs,
+                    recurringPrefs = recurringPrefs,
                     replaceExisting = replaceExisting
                 )
                 refreshCategoryState()
                 _themeMode.value = themePrefs.getThemeMode()
+                _recurringBills.value = recurringPrefs.getAll()
+                val updatedCycle = budgetPrefs.getBillingCycleConfig()
+                _billingCycleConfig.value = updatedCycle
+                _selectedMonth.value = BillingPeriod.containing(
+                    LocalDate.now(),
+                    updatedCycle.effectiveStartDay
+                ).anchorMonth
                 _budgetRevision.value += 1
                 LedgerWidgetProvider.refreshAll(appContext)
                 res
@@ -345,18 +644,18 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private suspend fun checkBudgetAlertsAfterExpense(category: String, timestamp: Long) {
-        val month = YearMonth.from(
-            Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
-        )
-        val (start, end) = month.monthRangeMillis()
+        val txDate = Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).toLocalDate()
+        val startDay = _billingCycleConfig.value.effectiveStartDay
+        val period = BillingPeriod.containing(txDate, startDay)
+        val (start, end) = period.rangeMillis()
         val threshold = budgetPrefs.getWarningThreshold()
 
         var triggeredMonth: BudgetSummary? = null
-        val config = budgetPrefs.getBudgetConfig(month)
+        val config = budgetPrefs.getBudgetConfig(period.anchorMonth)
         if (config.budgetInCents > 0L) {
             val totalExpense = dao.getTotalAmountBetween(TransactionEntity.TYPE_EXPENSE, start, end)
             val summary = BudgetSummary(
-                yearMonth = month,
+                period = period,
                 budgetInCents = config.budgetInCents,
                 spentInCents = totalExpense,
                 warningThresholdPercent = config.warningThresholdPercent,
@@ -403,10 +702,10 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         return start to end
     }
 
-    private fun YearMonth.monthRangeMillis(): Pair<Long, Long> {
+    private fun LocalDate.weekRangeMillis(): Pair<Long, Long> {
         val zone = ZoneId.systemDefault()
-        val start = atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-        val end = plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val start = atStartOfDay(zone).toInstant().toEpochMilli()
+        val end = plusDays(7).atStartOfDay(zone).toInstant().toEpochMilli()
         return start to end
     }
 }

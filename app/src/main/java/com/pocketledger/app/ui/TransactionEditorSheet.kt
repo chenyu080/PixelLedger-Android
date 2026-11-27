@@ -1,5 +1,6 @@
 package com.pocketledger.app.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -35,6 +36,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
@@ -48,9 +50,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.pocketledger.app.data.TransactionEntity
 import com.pocketledger.app.ui.theme.LocalLedgerColors
@@ -131,13 +135,19 @@ fun TransactionEditorSheet(
     var quickCatInput by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    // 如果正在编辑的旧账单分类后来被删除了，仍临时显示出来以免丢失
     val displayCategories = remember(activeCategories, selectedCategory) {
         if (selectedCategory.isNotBlank() && selectedCategory !in activeCategories) {
             listOf(selectedCategory) + activeCategories
         } else {
             activeCategories
         }
+    }
+
+    val evaluatedCents = remember(amountText) {
+        AmountExpressionEvaluator.evaluateToCents(amountText)
+    }
+    val hasMathOperator = remember(amountText) {
+        AmountExpressionEvaluator.containsOperator(amountText)
     }
 
     val accentColor = if (type == TransactionEntity.TYPE_EXPENSE) colors.expense else colors.income
@@ -154,7 +164,7 @@ fun TransactionEditorSheet(
                 .imePadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -227,28 +237,118 @@ fun TransactionEditorSheet(
                 )
             }
 
+            // 金额框（内置简易计算器，支持 15+8.5 / 60÷3 等算式）
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { raw ->
-                    val filtered = raw.filter { it.isDigit() || it == '.' }
-                    val dotCount = filtered.count { it == '.' }
-                    val decimalsValid = if (dotCount == 1) {
-                        filtered.substringAfter('.').length <= 2
-                    } else {
-                        dotCount == 0
-                    }
-                    if (decimalsValid && filtered.length <= 12) {
-                        amountText = filtered
-                        errorMessage = null
-                    }
+                    amountText = AmountExpressionEvaluator.sanitizeInput(raw)
+                    errorMessage = null
                 },
-                label = { Text("金额") },
+                label = { Text("金额（支持 15+8.5 算式计算）") },
                 prefix = { Text("¥ ", fontWeight = FontWeight.Bold) },
-                placeholder = { Text("0.00") },
+                placeholder = { Text("0.00 或 12.5+6") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // 简易计算器运算符快捷按键栏
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                val ops = listOf('+' to "+", '-' to "-", '×' to "×", '÷' to "÷")
+                ops.forEach { (opChar, label) ->
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = colors.metricTileBg,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                amountText = AmountExpressionEvaluator.appendOperator(amountText, opChar)
+                            }
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                        )
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.brandAccent.copy(alpha = 0.16f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            val res = AmountExpressionEvaluator.evaluateToCents(amountText)
+                            if (res != null) {
+                                amountText = String.format(Locale.US, "%.2f", res / 100.0)
+                            }
+                        }
+                ) {
+                    Text(
+                        text = "=",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.brandAccent,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                    )
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.expenseSoftBg,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            amountText = ""
+                            errorMessage = null
+                        }
+                ) {
+                    Text(
+                        text = "C",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.expense,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 9.dp)
+                    )
+                }
+            }
+
+            if (hasMathOperator) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = colors.metricTileBg,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = if (evaluatedCents != null) {
+                            "算式结果：${Formatters.formatCents(evaluatedCents)}（可直接保存或点 = 结算）"
+                        } else {
+                            "算式输入中，请补全数字…"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (evaluatedCents != null) colors.brandAccent else colors.textSecondary,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,9 +460,9 @@ fun TransactionEditorSheet(
 
             Button(
                 onClick = {
-                    val cents = Formatters.parseYuanToCents(amountText)
+                    val cents = evaluatedCents
                     when {
-                        cents == null -> errorMessage = "请输入大于 0 的有效金额（最多两位小数）"
+                        cents == null -> errorMessage = "请输入大于 0 的有效金额或完整算式"
                         selectedCategory.isBlank() -> errorMessage = "请选择一个原因分类"
                         else -> {
                             val ts = LocalDateTime.of(pickedDate, pickedTime)

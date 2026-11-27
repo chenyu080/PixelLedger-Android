@@ -4,12 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -38,15 +35,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.pocketledger.app.data.BillingCycleConfig
+import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.TransactionEntity
 import com.pocketledger.app.ui.theme.LocalLedgerColors
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 
 private enum class SearchPeriod(val label: String) {
     ALL("全部时间"),
-    THIS_MONTH("本月"),
+    CURRENT_PERIOD("本账期"),
     LAST_30_DAYS("近30天"),
     THIS_YEAR("今年")
 }
@@ -60,6 +58,7 @@ private enum class SearchTypeFilter(val label: String) {
 @Composable
 fun SearchScreen(
     allTransactions: List<TransactionEntity>,
+    billingCycleConfig: BillingCycleConfig,
     expenseCategories: List<String>,
     incomeCategories: List<String>,
     onTransactionClick: (TransactionEntity) -> Unit
@@ -94,6 +93,7 @@ fun SearchScreen(
 
     val filtered = remember(
         allTransactions,
+        billingCycleConfig,
         keyword,
         typeFilter,
         periodFilter,
@@ -103,12 +103,11 @@ fun SearchScreen(
     ) {
         val zone = ZoneId.systemDefault()
         val now = LocalDate.now()
-        val periodStartMillis: Long? = when (periodFilter) {
-            SearchPeriod.ALL -> null
-            SearchPeriod.THIS_MONTH -> YearMonth.from(now).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            SearchPeriod.LAST_30_DAYS -> now.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
-            SearchPeriod.THIS_YEAR -> LocalDate.of(now.year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
-        }
+        val currentPeriodRange = BillingPeriod.containing(
+            now,
+            billingCycleConfig.effectiveStartDay
+        ).rangeMillis(zone)
+
         val minCents = Formatters.parseYuanToCents(minAmountText)
         val maxCents = Formatters.parseYuanToCents(maxAmountText)
         val q = keyword.trim().lowercase()
@@ -119,7 +118,12 @@ fun SearchScreen(
                 SearchTypeFilter.EXPENSE -> tx.isExpense
                 SearchTypeFilter.INCOME -> !tx.isExpense
             }
-            val matchPeriod = periodStartMillis == null || tx.timestamp >= periodStartMillis
+            val matchPeriod = when (periodFilter) {
+                SearchPeriod.ALL -> true
+                SearchPeriod.CURRENT_PERIOD -> tx.timestamp >= currentPeriodRange.first && tx.timestamp < currentPeriodRange.second
+                SearchPeriod.LAST_30_DAYS -> tx.timestamp >= now.minusDays(29).atStartOfDay(zone).toInstant().toEpochMilli()
+                SearchPeriod.THIS_YEAR -> tx.timestamp >= LocalDate.of(now.year, 1, 1).atStartOfDay(zone).toInstant().toEpochMilli()
+            }
             val matchCategory = selectedCategory == null || tx.category == selectedCategory
             val matchMin = minCents == null || tx.amountInCents >= minCents
             val matchMax = maxCents == null || tx.amountInCents <= maxCents
@@ -178,7 +182,6 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
 
-                    // 收支类型筛选 + 金额区间开关
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -212,18 +215,21 @@ fun SearchScreen(
                         }
                     }
 
-                    // 时间范围筛选
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(SearchPeriod.entries) { period ->
+                            val label = if (period == SearchPeriod.CURRENT_PERIOD && !billingCycleConfig.isCustomCycle) {
+                                "本月"
+                            } else {
+                                period.label
+                            }
                             FilterChip(
                                 selected = periodFilter == period,
                                 onClick = { periodFilter = period },
-                                label = { Text(period.label) }
+                                label = { Text(label) }
                             )
                         }
                     }
 
-                    // 分类原因筛选
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         item {
                             FilterChip(
@@ -302,7 +308,6 @@ fun SearchScreen(
             }
         }
 
-        // 筛选结果统计条
         item {
             Card(
                 shape = RoundedCornerShape(14.dp),

@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import com.pocketledger.app.MainActivity
 import com.pocketledger.app.R
 import com.pocketledger.app.data.AppDatabase
+import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetAlertLevel
 import com.pocketledger.app.data.BudgetPreferences
 import com.pocketledger.app.data.BudgetSummary
@@ -21,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 
 class LedgerWidgetProvider : AppWidgetProvider() {
@@ -61,23 +61,23 @@ class LedgerWidgetProvider : AppWidgetProvider() {
             manager: AppWidgetManager,
             appWidgetIds: IntArray
         ) {
-            val nowMonth = YearMonth.now()
-            val zone = ZoneId.systemDefault()
-            val start = nowMonth.atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
-            val end = nowMonth.plusMonths(1).atDay(1).atStartOfDay(zone).toInstant().toEpochMilli()
+            val budgetPrefs = BudgetPreferences(context)
+            val cycleConfig = budgetPrefs.getBillingCycleConfig()
+            val today = LocalDate.now()
+            val currentPeriod = BillingPeriod.containing(today, cycleConfig.effectiveStartDay)
+            val (start, end) = currentPeriod.rangeMillis(ZoneId.systemDefault())
 
             val dao = AppDatabase.getInstance(context).transactionDao()
             val totalExpense = dao.getTotalAmountBetween(TransactionEntity.TYPE_EXPENSE, start, end)
 
-            val budgetPrefs = BudgetPreferences(context)
-            val config = budgetPrefs.getBudgetConfig(nowMonth)
+            val config = budgetPrefs.getBudgetConfig(currentPeriod.anchorMonth)
             val summary = BudgetSummary(
-                yearMonth = nowMonth,
+                period = currentPeriod,
                 budgetInCents = config.budgetInCents,
                 spentInCents = totalExpense,
                 warningThresholdPercent = config.warningThresholdPercent,
                 isCustomForMonth = config.isCustomForMonth,
-                referenceDate = LocalDate.now()
+                referenceDate = today
             )
 
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
@@ -102,7 +102,7 @@ class LedgerWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
 
-            val monthLabel = Formatters.formatMonth(nowMonth)
+            val periodLabel = Formatters.formatPeriodTitle(currentPeriod)
             val primaryLabel: String
             val primaryValue: String
             val statusText: String
@@ -126,7 +126,7 @@ class LedgerWidgetProvider : AppWidgetProvider() {
                     }
                 }
             } else {
-                primaryLabel = "本月累计支出"
+                primaryLabel = if (currentPeriod.isCustomCycle) "本账期累计支出" else "本月累计支出"
                 primaryValue = Formatters.formatCents(summary.spentInCents)
                 statusText = "未设预算"
                 statusColor = Color.parseColor("#CCFBF1")
@@ -136,7 +136,7 @@ class LedgerWidgetProvider : AppWidgetProvider() {
 
             appWidgetIds.forEach { widgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_ledger).apply {
-                    setTextViewText(R.id.widget_month_title, "像素记账 · $monthLabel")
+                    setTextViewText(R.id.widget_month_title, "像素记账 · $periodLabel")
                     setTextViewText(R.id.widget_primary_label, primaryLabel)
                     setTextViewText(R.id.widget_primary_value, primaryValue)
                     setTextViewText(R.id.widget_sub_info, subInfo)

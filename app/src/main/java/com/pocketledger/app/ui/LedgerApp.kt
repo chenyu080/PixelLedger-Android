@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
@@ -73,9 +74,15 @@ fun LedgerApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val colors = LocalLedgerColors.current
 
+    // 0 = 日账单, 1 = 周账单, 2 = 月/账期, 3 = 搜索, 4 = 设置
     var selectedTab by remember { mutableIntStateOf(0) }
     var showEditor by remember { mutableStateOf(false) }
     var editingTransaction by remember { mutableStateOf<TransactionEntity?>(null) }
+
+    var showBillingCycleDialog by remember { mutableStateOf(false) }
+    var showRecurringDialog by remember { mutableStateOf(false) }
+    var showDueConfirmDialog by remember { mutableStateOf(false) }
+    var hasAutoShownDueDialog by remember { mutableStateOf(false) }
 
     var showBudgetDialog by remember { mutableStateOf(false) }
     var showCategoryBudgetDialog by remember { mutableStateOf(false) }
@@ -85,7 +92,6 @@ fun LedgerApp(
     var showExportDialog by remember { mutableStateOf(false) }
     var restoreReplaceMode by remember { mutableStateOf(false) }
 
-    // 响应桌面小组件「+ 记一笔」快捷入口
     LaunchedEffect(quickAddSignal) {
         if (quickAddSignal > 0) {
             editingTransaction = null
@@ -94,12 +100,27 @@ fun LedgerApp(
     }
 
     val selectedDate by viewModel.selectedDate.collectAsStateWithLifecycle()
+    val selectedWeekStart by viewModel.selectedWeekStart.collectAsStateWithLifecycle()
     val selectedMonth by viewModel.selectedMonth.collectAsStateWithLifecycle()
+    val selectedPeriod by viewModel.selectedPeriod.collectAsStateWithLifecycle()
+    val billingCycleConfig by viewModel.billingCycleConfig.collectAsStateWithLifecycle()
+    val recurringBills by viewModel.recurringBills.collectAsStateWithLifecycle()
+    val pendingRecurring by viewModel.pendingRecurringConfirmations.collectAsStateWithLifecycle()
+    val autoPostNotice by viewModel.autoPostNotice.collectAsStateWithLifecycle()
+
     val allTransactions by viewModel.allTransactions.collectAsStateWithLifecycle()
     val dailyTransactions by viewModel.dailyTransactions.collectAsStateWithLifecycle()
+    val dailyExpenseByCategory by viewModel.dailyExpenseByCategory.collectAsStateWithLifecycle()
+    val dailyIncomeByCategory by viewModel.dailyIncomeByCategory.collectAsStateWithLifecycle()
+
+    val weeklyTransactions by viewModel.weeklyTransactions.collectAsStateWithLifecycle()
+    val weeklyExpenseByCategory by viewModel.weeklyExpenseByCategory.collectAsStateWithLifecycle()
+    val weeklyIncomeByCategory by viewModel.weeklyIncomeByCategory.collectAsStateWithLifecycle()
+
     val monthlyTransactions by viewModel.monthlyTransactions.collectAsStateWithLifecycle()
     val monthlyExpenseByCategory by viewModel.monthlyExpenseByCategory.collectAsStateWithLifecycle()
     val monthlyIncomeByCategory by viewModel.monthlyIncomeByCategory.collectAsStateWithLifecycle()
+
     val monthlyBudgetSummary by viewModel.monthlyBudgetSummary.collectAsStateWithLifecycle()
     val monthlyCategoryBudgetStatuses by viewModel.monthlyCategoryBudgetStatuses.collectAsStateWithLifecycle()
     val dailyMonthBudgetSummary by viewModel.dailyMonthBudgetSummary.collectAsStateWithLifecycle()
@@ -108,7 +129,21 @@ fun LedgerApp(
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
     val pendingBudgetAlert by viewModel.pendingBudgetAlert.collectAsStateWithLifecycle()
 
-    // PDF 导出选择器
+    LaunchedEffect(autoPostNotice) {
+        val msg = autoPostNotice
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            viewModel.consumeAutoPostNotice()
+        }
+    }
+
+    LaunchedEffect(pendingRecurring.size) {
+        if (pendingRecurring.isNotEmpty() && !hasAutoShownDueDialog) {
+            hasAutoShownDueDialog = true
+            showDueConfirmDialog = true
+        }
+    }
+
     val createPdfLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/pdf")
     ) { uri ->
@@ -127,7 +162,6 @@ fun LedgerApp(
         }
     }
 
-    // JSON 备份导出
     val exportJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
@@ -143,7 +177,6 @@ fun LedgerApp(
         }
     }
 
-    // JSON 备份恢复
     val importJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -161,7 +194,6 @@ fun LedgerApp(
         }
     }
 
-    // CSV 导出
     val exportCsvLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("text/csv")
     ) { uri ->
@@ -178,15 +210,24 @@ fun LedgerApp(
     }
 
     fun buildCurrentReport(): BillExportReport {
-        return if (selectedTab == 0) {
-            BillExportReport.forDaily(
+        return when (selectedTab) {
+            0 -> BillExportReport.forDaily(
                 date = selectedDate,
                 transactions = dailyTransactions,
+                expenseByCategory = dailyExpenseByCategory,
+                incomeByCategory = dailyIncomeByCategory,
                 budgetSummary = dailyMonthBudgetSummary
             )
-        } else {
-            BillExportReport.forMonthly(
-                month = selectedMonth,
+
+            1 -> BillExportReport.forWeekly(
+                weekStart = selectedWeekStart,
+                transactions = weeklyTransactions,
+                expenseByCategory = weeklyExpenseByCategory,
+                incomeByCategory = weeklyIncomeByCategory
+            )
+
+            else -> BillExportReport.forMonthly(
+                period = selectedPeriod,
                 transactions = monthlyTransactions,
                 expenseByCategory = monthlyExpenseByCategory,
                 incomeByCategory = monthlyIncomeByCategory,
@@ -198,8 +239,9 @@ fun LedgerApp(
 
     val topTitle = when (selectedTab) {
         0 -> "日账单"
-        1 -> "月账单"
-        2 -> "账单搜索"
+        1 -> "周账单"
+        2 -> if (billingCycleConfig.isCustomCycle) "账期账单" else "月账单"
+        3 -> "账单搜索"
         else -> "设置与备份"
     }
 
@@ -215,7 +257,7 @@ fun LedgerApp(
                     )
                 },
                 actions = {
-                    if (selectedTab == 0 || selectedTab == 1) {
+                    if (selectedTab in 0..2) {
                         IconButton(
                             onClick = {
                                 pendingExportReport = buildCurrentReport()
@@ -236,7 +278,7 @@ fun LedgerApp(
             )
         },
         floatingActionButton = {
-            if (selectedTab != 3) {
+            if (selectedTab != 4) {
                 ExtendedFloatingActionButton(
                     onClick = {
                         editingTransaction = null
@@ -255,25 +297,37 @@ fun LedgerApp(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
                     icon = { Icon(Icons.Filled.Today, contentDescription = "日账单") },
-                    label = { Text("日账单") }
+                    label = { Text("日账单", maxLines = 1, softWrap = false) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Filled.BarChart, contentDescription = "月账单") },
-                    label = { Text("月账单") }
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = "周账单") },
+                    label = { Text("周账单", maxLines = 1, softWrap = false) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Filled.Search, contentDescription = "搜索") },
-                    label = { Text("搜索") }
+                    icon = { Icon(Icons.Filled.BarChart, contentDescription = "月账单") },
+                    label = {
+                        Text(
+                            text = if (billingCycleConfig.isCustomCycle) "账期" else "月账单",
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
+                    icon = { Icon(Icons.Filled.Search, contentDescription = "搜索") },
+                    label = { Text("搜索", maxLines = 1, softWrap = false) }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 4,
+                    onClick = { selectedTab = 4 },
                     icon = { Icon(Icons.Filled.Settings, contentDescription = "设置") },
-                    label = { Text("设置") }
+                    label = { Text("设置", maxLines = 1, softWrap = false) }
                 )
             }
         }
@@ -283,20 +337,39 @@ fun LedgerApp(
                 0 -> DailyScreen(
                     selectedDate = selectedDate,
                     transactions = dailyTransactions,
+                    expenseByCategory = dailyExpenseByCategory,
+                    incomeByCategory = dailyIncomeByCategory,
                     monthBudgetSummary = dailyMonthBudgetSummary,
+                    pendingRecurringCount = pendingRecurring.size,
                     onPreviousDay = { viewModel.shiftDate(-1) },
                     onNextDay = { viewModel.shiftDate(1) },
                     onSelectDate = { viewModel.selectDate(it) },
                     onBackToToday = { viewModel.selectToday() },
-                    onBudgetBannerClick = { selectedTab = 1 },
+                    onBudgetBannerClick = { selectedTab = 2 },
+                    onPendingRecurringClick = { showDueConfirmDialog = true },
                     onTransactionClick = { tx ->
                         editingTransaction = tx
                         showEditor = true
                     }
                 )
 
-                1 -> MonthlyScreen(
-                    selectedMonth = selectedMonth,
+                1 -> WeeklyScreen(
+                    weekStart = selectedWeekStart,
+                    transactions = weeklyTransactions,
+                    expenseByCategory = weeklyExpenseByCategory,
+                    incomeByCategory = weeklyIncomeByCategory,
+                    onPreviousWeek = { viewModel.shiftWeek(-1) },
+                    onNextWeek = { viewModel.shiftWeek(1) },
+                    onBackToCurrentWeek = { viewModel.selectCurrentWeek() },
+                    onTransactionClick = { tx ->
+                        editingTransaction = tx
+                        showEditor = true
+                    }
+                )
+
+                2 -> MonthlyScreen(
+                    selectedPeriod = selectedPeriod,
+                    billingCycleConfig = billingCycleConfig,
                     transactions = monthlyTransactions,
                     expenseByCategory = monthlyExpenseByCategory,
                     incomeByCategory = monthlyIncomeByCategory,
@@ -305,6 +378,7 @@ fun LedgerApp(
                     onPreviousMonth = { viewModel.shiftMonth(-1) },
                     onNextMonth = { viewModel.shiftMonth(1) },
                     onBackToCurrentMonth = { viewModel.selectCurrentMonth() },
+                    onBillingCycleClick = { showBillingCycleDialog = true },
                     onEditBudgetClick = { showBudgetDialog = true },
                     onAddCategoryBudgetClick = {
                         editingCategoryBudget = null
@@ -320,8 +394,9 @@ fun LedgerApp(
                     }
                 )
 
-                2 -> SearchScreen(
+                3 -> SearchScreen(
                     allTransactions = allTransactions,
+                    billingCycleConfig = billingCycleConfig,
                     expenseCategories = expenseCategories,
                     incomeCategories = incomeCategories,
                     onTransactionClick = { tx ->
@@ -332,10 +407,14 @@ fun LedgerApp(
 
                 else -> SettingsScreen(
                     themeMode = themeMode,
+                    billingCycleConfig = billingCycleConfig,
+                    recurringBills = recurringBills,
                     expenseCategories = expenseCategories,
                     incomeCategories = incomeCategories,
                     totalTransactionCount = allTransactions.size,
                     onThemeModeChange = { viewModel.setThemeMode(it) },
+                    onBillingCycleClick = { showBillingCycleDialog = true },
+                    onRecurringBillsClick = { showRecurringDialog = true },
                     onAddCategory = { type, name -> viewModel.addCategory(type, name) },
                     onRemoveCategory = { type, name -> viewModel.removeCategory(type, name) },
                     onResetCategories = { type -> viewModel.resetCategories(type) },
@@ -359,6 +438,67 @@ fun LedgerApp(
                 )
             }
         }
+    }
+
+    if (showRecurringDialog) {
+        RecurringBillsDialog(
+            bills = recurringBills,
+            expenseCategories = expenseCategories,
+            incomeCategories = incomeCategories,
+            onDismiss = { showRecurringDialog = false },
+            onUpsert = { bill ->
+                viewModel.upsertRecurringBill(bill)
+                scope.launch { snackbarHostState.showSnackbar("已保存周期账单「${bill.title}」") }
+            },
+            onDelete = { id ->
+                viewModel.deleteRecurringBill(id)
+                scope.launch { snackbarHostState.showSnackbar("已删除周期账单") }
+            },
+            onPostNow = { bill ->
+                viewModel.postRecurringBillNow(bill)
+                scope.launch { snackbarHostState.showSnackbar("已立即入账：${bill.title}") }
+            }
+        )
+    }
+
+    if (showDueConfirmDialog && pendingRecurring.isNotEmpty()) {
+        DueRecurringConfirmDialog(
+            dueList = pendingRecurring,
+            onConfirmOne = { occ ->
+                viewModel.confirmRecurringOccurrence(occ)
+                scope.launch { snackbarHostState.showSnackbar("已入账：${occ.bill.title}") }
+            },
+            onSkipOne = { occ ->
+                viewModel.skipRecurringOccurrence(occ)
+                scope.launch { snackbarHostState.showSnackbar("已跳过本期：${occ.bill.title}") }
+            },
+            onConfirmAll = {
+                val count = pendingRecurring.size
+                viewModel.confirmAllPendingRecurring()
+                showDueConfirmDialog = false
+                scope.launch { snackbarHostState.showSnackbar("已一键入账 $count 笔周期账单") }
+            },
+            onDismiss = { showDueConfirmDialog = false }
+        )
+    }
+
+    if (showBillingCycleDialog) {
+        BillingCycleDialog(
+            currentConfig = billingCycleConfig,
+            onDismiss = { showBillingCycleDialog = false },
+            onSave = { isCustom, startDay ->
+                viewModel.saveBillingCycle(isCustom, startDay)
+                showBillingCycleDialog = false
+                scope.launch {
+                    val tip = if (isCustom) {
+                        "已切换为自定义账期（每月${startDay}日开始）"
+                    } else {
+                        "已切换为自然月模式（每月1日开始）"
+                    }
+                    snackbarHostState.showSnackbar(tip)
+                }
+            }
+        )
     }
 
     if (showEditor) {
@@ -397,12 +537,12 @@ fun LedgerApp(
                     applyAsDefault = applyDefault
                 )
                 showBudgetDialog = false
-                scope.launch { snackbarHostState.showSnackbar("月度总预算已更新") }
+                scope.launch { snackbarHostState.showSnackbar("账期总预算已更新") }
             },
             onClear = { clearDefault ->
                 viewModel.clearMonthlyBudget(selectedMonth, clearDefault)
                 showBudgetDialog = false
-                scope.launch { snackbarHostState.showSnackbar("已关闭月度总预算") }
+                scope.launch { snackbarHostState.showSnackbar("已关闭账期总预算") }
             }
         )
     }
@@ -419,13 +559,13 @@ fun LedgerApp(
                 viewModel.saveCategoryBudget(category, cents)
                 showCategoryBudgetDialog = false
                 editingCategoryBudget = null
-                scope.launch { snackbarHostState.showSnackbar("已更新「$category」月度限额") }
+                scope.launch { snackbarHostState.showSnackbar("已更新「$category」每期限额") }
             },
             onRemove = { category ->
                 viewModel.removeCategoryBudget(category)
                 showCategoryBudgetDialog = false
                 editingCategoryBudget = null
-                scope.launch { snackbarHostState.showSnackbar("已删除「$category」月度限额") }
+                scope.launch { snackbarHostState.showSnackbar("已删除「$category」每期限额") }
             }
         )
     }

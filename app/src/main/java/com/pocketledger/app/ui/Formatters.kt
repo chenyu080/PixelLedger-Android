@@ -1,5 +1,6 @@
 package com.pocketledger.app.ui
 
+import com.pocketledger.app.data.BillingPeriod
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -41,8 +42,10 @@ object Formatters {
 
     fun formatDate(date: LocalDate): String = date.format(dateFormatter)
 
-    fun formatShortDateWithWeekday(date: LocalDate): String {
-        val weekday = when (date.dayOfWeek) {
+    fun formatShortDate(date: LocalDate): String = date.format(shortDateFormatter)
+
+    fun formatWeekdayShort(date: LocalDate): String {
+        return when (date.dayOfWeek) {
             DayOfWeek.MONDAY -> "周一"
             DayOfWeek.TUESDAY -> "周二"
             DayOfWeek.WEDNESDAY -> "周三"
@@ -52,10 +55,46 @@ object Formatters {
             DayOfWeek.SUNDAY -> "周日"
             else -> ""
         }
-        return "${date.format(shortDateFormatter)} $weekday"
+    }
+
+    fun formatShortDateWithWeekday(date: LocalDate): String {
+        return "${date.format(shortDateFormatter)} ${formatWeekdayShort(date)}"
+    }
+
+    fun formatWeekRange(weekStart: LocalDate): String {
+        val weekEnd = weekStart.plusDays(6)
+        return if (weekStart.year == weekEnd.year) {
+            "${weekStart.format(shortDateFormatter)} - ${weekEnd.format(shortDateFormatter)}"
+        } else {
+            "${weekStart.format(dateFormatter)} - ${weekEnd.format(dateFormatter)}"
+        }
     }
 
     fun formatMonth(month: YearMonth): String = month.format(monthFormatter)
+
+    fun formatPeriodTitle(period: BillingPeriod): String {
+        val base = period.anchorMonth.format(monthFormatter)
+        return if (period.isCustomCycle) "${base}账期" else base
+    }
+
+    fun formatPeriodRange(period: BillingPeriod): String {
+        val start = period.startDate
+        val end = period.endDateInclusive
+        return if (start.year == end.year) {
+            "${start.format(shortDateFormatter)} - ${end.format(shortDateFormatter)}"
+        } else {
+            "${start.format(dateFormatter)} - ${end.format(dateFormatter)}"
+        }
+    }
+
+    fun formatPeriodWithRange(period: BillingPeriod): String {
+        val title = formatPeriodTitle(period)
+        return if (period.isCustomCycle) {
+            "$title（${formatPeriodRange(period)}）"
+        } else {
+            title
+        }
+    }
 
     fun parseYuanToCents(input: String): Long? {
         val trimmed = input.trim()

@@ -15,6 +15,7 @@ import com.pocketledger.app.data.BudgetSummary
 import com.pocketledger.app.data.CategoryBudgetStatus
 import com.pocketledger.app.data.CategoryTotal
 import com.pocketledger.app.data.TransactionEntity
+import com.pocketledger.app.ui.AppStrings
 import com.pocketledger.app.ui.Formatters
 import java.io.File
 import java.io.FileOutputStream
@@ -43,11 +44,12 @@ data class BillExportReport(
             incomeByCategory: List<CategoryTotal> = emptyList(),
             budgetSummary: BudgetSummary?
         ): BillExportReport {
+            val s = AppStrings(Formatters.currentLanguage)
             val fileDate = date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
             return BillExportReport(
-                title = "像素记账 · 每日账单报表",
+                title = s.pdfDailyTitle,
                 periodLabel = Formatters.formatDate(date),
-                suggestedFileName = "像素记账_日账单_$fileDate.pdf",
+                suggestedFileName = "${s.pdfFilePrefix("daily")}$fileDate.pdf",
                 transactions = transactions,
                 expenseByCategory = expenseByCategory,
                 incomeByCategory = incomeByCategory,
@@ -62,11 +64,12 @@ data class BillExportReport(
             expenseByCategory: List<CategoryTotal>,
             incomeByCategory: List<CategoryTotal>
         ): BillExportReport {
+            val s = AppStrings(Formatters.currentLanguage)
             val fileDate = weekStart.format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
             return BillExportReport(
-                title = "像素记账 · 每周账单报表",
-                periodLabel = "${weekStart.year}年 ${Formatters.formatWeekRange(weekStart)}",
-                suggestedFileName = "像素记账_周账单_$fileDate.pdf",
+                title = s.pdfWeeklyTitle,
+                periodLabel = "${s.weekSubtitle(weekStart.year)} ${Formatters.formatWeekRange(weekStart)}",
+                suggestedFileName = "${s.pdfFilePrefix("weekly")}$fileDate.pdf",
                 transactions = transactions,
                 expenseByCategory = expenseByCategory,
                 incomeByCategory = incomeByCategory,
@@ -83,9 +86,10 @@ data class BillExportReport(
             budgetSummary: BudgetSummary,
             categoryBudgetStatuses: List<CategoryBudgetStatus>
         ): BillExportReport {
+            val s = AppStrings(Formatters.currentLanguage)
             val fileMonth = period.anchorMonth.format(DateTimeFormatter.ofPattern("yyyy-MM", Locale.US))
-            val reportTitle = if (period.isCustomCycle) "像素记账 · 账期账单报表" else "像素记账 · 月度账单报表"
-            val filePrefix = if (period.isCustomCycle) "像素记账_账期账单_" else "像素记账_月账单_"
+            val reportTitle = s.pdfMonthlyTitle(period.isCustomCycle)
+            val filePrefix = s.pdfFilePrefix(if (period.isCustomCycle) "cycle" else "monthly")
             return BillExportReport(
                 title = reportTitle,
                 periodLabel = Formatters.formatPeriodWithRange(period),
@@ -123,7 +127,7 @@ object PdfBillExporter {
 
     fun exportToUri(context: Context, uri: Uri, report: BillExportReport) {
         val outputStream = context.contentResolver.openOutputStream(uri)
-            ?: throw IllegalStateException("无法打开目标文件进行写入")
+            ?: throw IllegalStateException(AppStrings(Formatters.currentLanguage).cannotOpenTargetFile)
         outputStream.use { stream ->
             writePdf(report, stream)
         }
@@ -161,6 +165,7 @@ object PdfBillExporter {
         private val document: PdfDocument,
         private val report: BillExportReport
     ) {
+        private val s = AppStrings(Formatters.currentLanguage)
         private var pageNumber = 0
         private var currentPage: PdfDocument.Page? = null
         private var canvas: Canvas = Canvas()
@@ -216,10 +221,10 @@ object PdfBillExporter {
                 drawCategoryBudgetSection()
             }
             if (report.expenseByCategory.isNotEmpty()) {
-                drawCategoryBreakdown("支出原因统计", report.expenseByCategory, colorExpense)
+                drawCategoryBreakdown(s.pdfExpenseBreakdownTitle, report.expenseByCategory, colorExpense)
             }
             if (report.incomeByCategory.isNotEmpty()) {
-                drawCategoryBreakdown("收入来源统计", report.incomeByCategory, colorIncome)
+                drawCategoryBreakdown(s.pdfIncomeBreakdownTitle, report.incomeByCategory, colorIncome)
             }
             drawTransactionTable()
             finishCurrentPage()
@@ -238,9 +243,9 @@ object PdfBillExporter {
                 canvas.drawRect(0f, 0f, PAGE_WIDTH.toFloat(), 84f, fillPaint)
                 canvas.drawText(report.title, MARGIN_X, 38f, titlePaint)
                 val exportedAt = LocalDateTime.now()
-                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.CHINA))
+                    .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US))
                 canvas.drawText(
-                    "账期：${report.periodLabel}    |    导出时间：$exportedAt",
+                    s.pdfHeaderSubtitle(report.periodLabel, exportedAt),
                     MARGIN_X,
                     62f,
                     subtitlePaint
@@ -248,7 +253,7 @@ object PdfBillExporter {
                 cursorY = 104f
             } else {
                 canvas.drawText(
-                    "${report.title}（${report.periodLabel}）",
+                    "${report.title} (${report.periodLabel})",
                     MARGIN_X,
                     34f,
                     footerPaint
@@ -267,8 +272,8 @@ object PdfBillExporter {
                 PAGE_HEIGHT - 34f,
                 linePaint
             )
-            val footerLeft = "由 像素记账 App 本地导出"
-            val footerRight = "第 $pageNumber 页"
+            val footerLeft = s.pdfFooterLeft
+            val footerRight = s.pdfPageNumber(pageNumber)
             canvas.drawText(footerLeft, MARGIN_X, PAGE_HEIGHT - 18f, footerPaint)
             val rightWidth = footerPaint.measureText(footerRight)
             canvas.drawText(
@@ -299,10 +304,10 @@ object PdfBillExporter {
 
             val colWidth = CONTENT_WIDTH / 4f
             val metrics = listOf(
-                Triple("总支出", Formatters.formatCents(totalExpense), colorExpense),
-                Triple("总收入", Formatters.formatCents(totalIncome), colorIncome),
-                Triple("结余", Formatters.formatCents(netBalance, showSign = true), colorTextDark),
-                Triple("账单笔数", "${report.transactions.size} 笔", colorPrimary)
+                Triple(s.totalExpense, Formatters.formatCents(totalExpense), colorExpense),
+                Triple(s.totalIncome, Formatters.formatCents(totalIncome), colorIncome),
+                Triple(s.balance, Formatters.formatCents(netBalance, showSign = true), colorTextDark),
+                Triple(s.pdfTxCountLabel, "${report.transactions.size}", colorPrimary)
             )
 
             metrics.forEachIndexed { idx, (label, value, color) ->
@@ -319,11 +324,12 @@ object PdfBillExporter {
             val budget = report.budgetSummary ?: return
             val periodName = Formatters.formatPeriodTitle(budget.period)
             val dailyUsedStr = Formatters.formatCents(budget.dailyAverageSpentInCents)
-            val elapsedDesc = when {
-                budget.isCurrentMonth -> "已过 ${budget.elapsedDays} 天"
-                budget.isPastMonth -> "全期 ${budget.totalDaysInMonth} 天"
-                else -> "尚未开始"
-            }
+            val elapsedDesc = s.pdfElapsedDesc(
+                isCurrent = budget.isCurrentMonth,
+                isPast = budget.isPastMonth,
+                elapsedDays = budget.elapsedDays,
+                totalDays = budget.totalDaysInMonth
+            )
 
             if (!budget.hasBudget) {
                 if (!report.showDateInRow) return
@@ -333,7 +339,7 @@ object PdfBillExporter {
                 canvas.drawRoundRect(boxRect, 8f, 8f, fillPaint)
                 bodyPaint.color = colorTextDark
                 canvas.drawText(
-                    "$periodName 日均使用额度：$dailyUsedStr（$elapsedDesc）    |    未设置账期预算",
+                    s.pdfBudgetUnsetLine(periodName, dailyUsedStr, elapsedDesc),
                     MARGIN_X + 12f,
                     cursorY + 19f,
                     bodyPaint
@@ -343,43 +349,38 @@ object PdfBillExporter {
             }
 
             ensureSpace(76f)
-            val (bgColor, textColor, statusLabel) = when (budget.alertLevel) {
-                BudgetAlertLevel.EXCEEDED -> Triple(
-                    colorDangerBg,
-                    colorExpense,
-                    "已超支 ${Formatters.formatCents(-budget.remainingInCents)}"
-                )
-                BudgetAlertLevel.WARNING -> Triple(
-                    colorWarningBg,
-                    colorWarningText,
-                    "已触发 ${budget.warningThresholdPercent}% 预警，剩余 ${Formatters.formatCents(budget.remainingInCents)}"
-                )
-                else -> Triple(
-                    colorRowAlt,
-                    colorPrimary,
-                    "预算正常，剩余 ${Formatters.formatCents(budget.remainingInCents)}"
-                )
+            val isExceeded = budget.alertLevel == BudgetAlertLevel.EXCEEDED
+            val isWarning = budget.alertLevel == BudgetAlertLevel.WARNING
+            val statusLabel = s.pdfBudgetAlertStatus(
+                isExceeded = isExceeded,
+                isWarning = isWarning,
+                warningThreshold = budget.warningThresholdPercent,
+                formattedAbsRemaining = Formatters.formatCents(kotlin.math.abs(budget.remainingInCents))
+            )
+            val (bgColor, textColor) = when (budget.alertLevel) {
+                BudgetAlertLevel.EXCEEDED -> colorDangerBg to colorExpense
+                BudgetAlertLevel.WARNING -> colorWarningBg to colorWarningText
+                else -> colorRowAlt to colorPrimary
             }
 
-            val remainingDailyLabel = when {
-                budget.isPastMonth -> "本期已结束"
-                budget.remainingDailyAvailableInCents != null -> {
-                    val dayTag = if (budget.isCurrentMonth) {
-                        "含今日剩 ${budget.remainingDays} 天"
-                    } else {
-                        "全期 ${budget.remainingDays} 天"
-                    }
-                    "${Formatters.formatCents(budget.remainingDailyAvailableInCents!!)}/天（$dayTag）"
-                }
-                else -> "-"
-            }
+            val remainingDailyLabel = s.pdfRemainingDailyLabel(
+                isPast = budget.isPastMonth,
+                isCurrent = budget.isCurrentMonth,
+                formattedDaily = budget.remainingDailyAvailableInCents?.let { Formatters.formatCents(it) },
+                remainingDays = budget.remainingDays
+            )
 
             val boxRect = RectF(MARGIN_X, cursorY, PAGE_WIDTH - MARGIN_X, cursorY + 64f)
             fillPaint.color = bgColor
             canvas.drawRoundRect(boxRect, 8f, 8f, fillPaint)
 
             val usageStr = String.format(Locale.US, "%.1f%%", budget.usagePercent)
-            val titleText = "$periodName 账期预算：${Formatters.formatCents(budget.budgetInCents)}    已支出：${Formatters.formatCents(budget.spentInCents)}（$usageStr）"
+            val titleText = s.pdfBudgetHeaderLine(
+                periodName = periodName,
+                budgetStr = Formatters.formatCents(budget.budgetInCents),
+                spentStr = Formatters.formatCents(budget.spentInCents),
+                usageStr = usageStr
+            )
             bodyPaint.color = colorTextDark
             bodyPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             canvas.drawText(titleText, MARGIN_X + 12f, cursorY + 19f, bodyPaint)
@@ -387,14 +388,14 @@ object PdfBillExporter {
             bodyPaint.typeface = Typeface.DEFAULT
             bodyPaint.color = colorTextDark
             canvas.drawText(
-                "日均使用额度：$dailyUsedStr/天（$elapsedDesc）    |    剩余日均可用：$remainingDailyLabel",
+                s.pdfBudgetDailyLine(dailyUsedStr, elapsedDesc, remainingDailyLabel),
                 MARGIN_X + 12f,
                 cursorY + 37f,
                 bodyPaint
             )
 
             bodyPaint.color = textColor
-            canvas.drawText("预算状态：$statusLabel", MARGIN_X + 12f, cursorY + 54f, bodyPaint)
+            canvas.drawText(s.pdfBudgetStatusLine(statusLabel), MARGIN_X + 12f, cursorY + 54f, bodyPaint)
             bodyPaint.color = colorTextDark
 
             cursorY += 80f
@@ -402,7 +403,7 @@ object PdfBillExporter {
 
         private fun drawCategoryBudgetSection() {
             ensureSpace(44f)
-            canvas.drawText("分类独立预算执行情况", MARGIN_X, cursorY + 12f, sectionPaint)
+            canvas.drawText(s.pdfCategoryBudgetTitle, MARGIN_X, cursorY + 12f, sectionPaint)
             cursorY += 22f
 
             report.categoryBudgetStatuses.forEach { st ->
@@ -416,7 +417,7 @@ object PdfBillExporter {
                 val pct = String.format(Locale.US, "%.0f%%", st.usagePercent)
 
                 bodyPaint.color = colorTextDark
-                canvas.drawText(ellipsize(st.category, bodyPaint, 95f), MARGIN_X + 4f, cursorY + 13f, bodyPaint)
+                canvas.drawText(ellipsize(s.categoryDisplayName(st.category), bodyPaint, 95f), MARGIN_X + 4f, cursorY + 13f, bodyPaint)
 
                 val barLeft = MARGIN_X + 106f
                 val barWidth = 175f
@@ -459,7 +460,7 @@ object PdfBillExporter {
                 val pct = String.format(Locale.US, "%.1f%%", ratio * 100f)
 
                 bodyPaint.color = colorTextDark
-                canvas.drawText(ellipsize(item.category, bodyPaint, 110f), MARGIN_X + 4f, cursorY + 13f, bodyPaint)
+                canvas.drawText(ellipsize(s.categoryDisplayName(item.category), bodyPaint, 110f), MARGIN_X + 4f, cursorY + 13f, bodyPaint)
 
                 val barLeft = MARGIN_X + 125f
                 val barWidth = 220f
@@ -492,11 +493,11 @@ object PdfBillExporter {
 
         private fun drawTransactionTable() {
             ensureSpace(50f)
-            canvas.drawText("账单明细", MARGIN_X, cursorY + 12f, sectionPaint)
+            canvas.drawText(s.pdfTransactionsTitle, MARGIN_X, cursorY + 12f, sectionPaint)
             cursorY += 22f
 
             if (report.transactions.isEmpty()) {
-                canvas.drawText("该账期内暂无账单记录。", MARGIN_X + 4f, cursorY + 16f, labelPaint)
+                canvas.drawText(s.pdfNoTransactions, MARGIN_X + 4f, cursorY + 16f, labelPaint)
                 cursorY += 28f
                 return
             }
@@ -523,13 +524,13 @@ object PdfBillExporter {
                 bodyPaint.color = colorTextMuted
                 canvas.drawText(timeStr, MARGIN_X + 6f, textY, bodyPaint)
 
-                val typeLabel = if (tx.isExpense) "支出" else "收入"
+                val typeLabel = if (tx.isExpense) s.expense else s.income
                 bodyPaint.color = if (tx.isExpense) colorExpense else colorIncome
                 canvas.drawText(typeLabel, MARGIN_X + 114f, textY, bodyPaint)
 
                 bodyPaint.color = colorTextDark
                 canvas.drawText(
-                    ellipsize(tx.category, bodyPaint, 84f),
+                    ellipsize(s.categoryDisplayName(tx.category), bodyPaint, 84f),
                     MARGIN_X + 156f,
                     textY,
                     bodyPaint
@@ -565,11 +566,11 @@ object PdfBillExporter {
             fillPaint.color = colorPrimarySoft
             canvas.drawRect(MARGIN_X, cursorY, PAGE_WIDTH - MARGIN_X, cursorY + 24f, fillPaint)
             val textY = cursorY + 16f
-            canvas.drawText(if (report.showDateInRow) "记录时间" else "时间", MARGIN_X + 6f, textY, tableHeaderPaint)
-            canvas.drawText("类型", MARGIN_X + 114f, textY, tableHeaderPaint)
-            canvas.drawText("原因分类", MARGIN_X + 156f, textY, tableHeaderPaint)
-            canvas.drawText("备注", MARGIN_X + 246f, textY, tableHeaderPaint)
-            val amountHeader = "金额"
+            canvas.drawText(s.pdfColTime(report.showDateInRow), MARGIN_X + 6f, textY, tableHeaderPaint)
+            canvas.drawText(s.pdfColType, MARGIN_X + 114f, textY, tableHeaderPaint)
+            canvas.drawText(s.pdfColCategory, MARGIN_X + 156f, textY, tableHeaderPaint)
+            canvas.drawText(s.pdfColNote, MARGIN_X + 246f, textY, tableHeaderPaint)
+            val amountHeader = s.pdfColAmount
             val headerW = tableHeaderPaint.measureText(amountHeader)
             canvas.drawText(amountHeader, PAGE_WIDTH - MARGIN_X - 6f - headerW, textY, tableHeaderPaint)
             cursorY += 24f

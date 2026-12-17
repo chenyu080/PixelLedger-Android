@@ -65,6 +65,7 @@ fun RecurringBillsDialog(
     onPostNow: (RecurringBill) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     var editingBill by remember { mutableStateOf<RecurringBill?>(null) }
     var showEditor by remember { mutableStateOf(false) }
 
@@ -80,7 +81,7 @@ fun RecurringBillsDialog(
         },
         title = {
             Text(
-                text = "周期性固定账单",
+                text = s.recurringTitle,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -106,12 +107,12 @@ fun RecurringBillsDialog(
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("添加周期账单（房租/话费/会员等）")
+                    Text(s.addRecurringButton)
                 }
 
                 if (bills.isEmpty()) {
                     Text(
-                        text = "还没有设置周期性账单。添加后可选择「到期自动入账」或「打开 App 弹窗一键确认」。",
+                        text = s.recurringEmptyHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(vertical = 8.dp)
@@ -151,7 +152,7 @@ fun RecurringBillsDialog(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${bill.category} · ${bill.scheduleLabel()} · ${if (bill.autoPost) "自动入账" else "弹窗确认"}",
+                                            text = s.recurringMetaLine(bill),
                                             style = MaterialTheme.typography.labelSmall,
                                             color = colors.textSecondary
                                         )
@@ -171,13 +172,13 @@ fun RecurringBillsDialog(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "下次执行：${Formatters.formatDate(bill.nextDueDate)}",
+                                        text = s.nextExecutionDate(Formatters.formatDate(bill.nextDueDate)),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary
                                     )
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         TextButton(onClick = { onPostNow(bill) }) {
-                                            Text("立即记一笔", style = MaterialTheme.typography.labelSmall)
+                                            Text(s.postNow, style = MaterialTheme.typography.labelSmall)
                                         }
                                         Switch(
                                             checked = bill.enabled,
@@ -195,7 +196,7 @@ fun RecurringBillsDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("完成", fontWeight = FontWeight.SemiBold)
+                Text(s.done, fontWeight = FontWeight.SemiBold)
             }
         }
     )
@@ -234,12 +235,18 @@ fun RecurringBillEditorDialog(
     onDelete: (String) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
+    val currency = LocalAppCurrency.current
     var title by remember(editingBill) { mutableStateOf(editingBill?.title.orEmpty()) }
     var type by remember(editingBill) { mutableStateOf(editingBill?.type ?: TransactionEntity.TYPE_EXPENSE) }
-    var amountText by remember(editingBill) {
+    var amountText by remember(editingBill, currency) {
         mutableStateOf(
             if (editingBill != null) {
-                String.format(Locale.US, "%.2f", editingBill.amountInCents / 100.0)
+                if (currency.decimals == 0 && editingBill.amountInCents % 100L == 0L) {
+                    (editingBill.amountInCents / 100L).toString()
+                } else {
+                    String.format(Locale.US, "%.2f", editingBill.amountInCents / 100.0)
+                }
             } else {
                 ""
             }
@@ -263,14 +270,14 @@ fun RecurringBillEditorDialog(
     var note by remember(editingBill) { mutableStateOf(editingBill?.note.orEmpty()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    val weekLabels = listOf("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+    val weekLabels = s.weekDayLabels()
     val quickMonthDays = listOf(1, 5, 10, 15, 20, 25, 28)
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (editingBill == null) "新增周期固定账单" else "编辑周期固定账单",
+                text = if (editingBill == null) s.addRecurringTitle else s.editRecurringTitle,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -289,7 +296,7 @@ fun RecurringBillEditorDialog(
                             type = TransactionEntity.TYPE_EXPENSE
                             selectedCategory = expenseCategories.firstOrNull().orEmpty()
                         },
-                        label = { Text("固定支出") },
+                        label = { Text(s.recurringExpense) },
                         modifier = Modifier.weight(1f)
                     )
                     FilterChip(
@@ -298,7 +305,7 @@ fun RecurringBillEditorDialog(
                             type = TransactionEntity.TYPE_INCOME
                             selectedCategory = incomeCategories.firstOrNull().orEmpty()
                         },
-                        label = { Text("固定收入") },
+                        label = { Text(s.recurringIncome) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -306,8 +313,8 @@ fun RecurringBillEditorDialog(
                 OutlinedTextField(
                     value = title,
                     onValueChange = { if (it.length <= 20) title = it },
-                    label = { Text("名称") },
-                    placeholder = { Text("如：房租、话费、会员订阅、生活费") },
+                    label = { Text(s.titleLabel) },
+                    placeholder = { Text(s.recurringTitlePlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -321,15 +328,15 @@ fun RecurringBillEditorDialog(
                             errorMessage = null
                         }
                     },
-                    label = { Text("每期金额") },
-                    prefix = { Text("¥ ", fontWeight = FontWeight.Bold) },
+                    label = { Text(s.amountPerPeriod) },
+                    prefix = { Text("${currency.symbol} ", fontWeight = FontWeight.Bold) },
                     placeholder = { Text("0.00") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
                 )
 
-                Text(text = "分类", style = MaterialTheme.typography.labelLarge)
+                Text(text = s.categoryLabel, style = MaterialTheme.typography.labelLarge)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -338,12 +345,12 @@ fun RecurringBillEditorDialog(
                         FilterChip(
                             selected = selectedCategory == c,
                             onClick = { selectedCategory = c },
-                            label = { Text(c) }
+                            label = { Text(s.categoryDisplayName(c)) }
                         )
                     }
                 }
 
-                Text(text = "重复周期", style = MaterialTheme.typography.labelLarge)
+                Text(text = s.repeatCycleLabel, style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     RecurringFrequency.entries.forEach { freq ->
                         FilterChip(
@@ -356,7 +363,7 @@ fun RecurringBillEditorDialog(
                                     dayOfPeriod.coerceIn(1, 31)
                                 }
                             },
-                            label = { Text(freq.label) },
+                            label = { Text(s.recurringFrequencyLabel(freq)) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -378,7 +385,7 @@ fun RecurringBillEditorDialog(
                     }
                 } else {
                     Text(
-                        text = "每月执行日期（当前：每月 ${dayOfPeriod} 日）",
+                        text = s.monthlyExecutionDay(dayOfPeriod),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary
                     )
@@ -390,7 +397,7 @@ fun RecurringBillEditorDialog(
                             FilterChip(
                                 selected = dayOfPeriod == d,
                                 onClick = { dayOfPeriod = d },
-                                label = { Text("${d}日") }
+                                label = { Text(s.dayOfMonthChip(d)) }
                             )
                         }
                     }
@@ -402,15 +409,15 @@ fun RecurringBillEditorDialog(
                         OutlinedButton(
                             onClick = { dayOfPeriod = (dayOfPeriod - 1).coerceAtLeast(1) },
                             modifier = Modifier.weight(1f)
-                        ) { Text("-1 天") }
+                        ) { Text(s.minusOneDay) }
                         Text(
-                            text = "${dayOfPeriod}日",
+                            text = s.dayOfMonthChip(dayOfPeriod),
                             fontWeight = FontWeight.Bold
                         )
                         OutlinedButton(
                             onClick = { dayOfPeriod = (dayOfPeriod + 1).coerceAtMost(31) },
                             modifier = Modifier.weight(1f)
-                        ) { Text("+1 天") }
+                        ) { Text(s.plusOneDay) }
                     }
                 }
 
@@ -422,9 +429,9 @@ fun RecurringBillEditorDialog(
                 ) {
                     Checkbox(checked = autoPost, onCheckedChange = { autoPost = it })
                     Column {
-                        Text(text = "到期自动入账", style = MaterialTheme.typography.bodyMedium)
+                        Text(text = s.autoPostOnDue, style = MaterialTheme.typography.bodyMedium)
                         Text(
-                            text = "关闭则在到期打开 App 时弹窗提示一键确认",
+                            text = s.autoPostOffHint,
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary
                         )
@@ -434,7 +441,7 @@ fun RecurringBillEditorDialog(
                 OutlinedTextField(
                     value = note,
                     onValueChange = { if (it.length <= 50) note = it },
-                    label = { Text("备注（选填）") },
+                    label = { Text(s.noteOptional) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -454,9 +461,9 @@ fun RecurringBillEditorDialog(
                     val cents = Formatters.parseYuanToCents(amountText)
                     val cleanTitle = title.trim().ifEmpty { selectedCategory }
                     if (cents == null) {
-                        errorMessage = "请输入大于 0 的有效金额"
+                        errorMessage = s.enterPositiveAmountErr
                     } else if (selectedCategory.isBlank()) {
-                        errorMessage = "请选择分类"
+                        errorMessage = s.selectCategoryErr
                     } else {
                         val safeDay = if (frequency == RecurringFrequency.WEEKLY) {
                             dayOfPeriod.coerceIn(1, 7)
@@ -494,18 +501,18 @@ fun RecurringBillEditorDialog(
                     }
                 }
             ) {
-                Text("保存", fontWeight = FontWeight.SemiBold)
+                Text(s.save, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             Row {
                 if (editingBill != null) {
                     TextButton(onClick = { onDelete(editingBill.id) }) {
-                        Text("删除", color = colors.expense)
+                        Text(s.delete, color = colors.expense)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         }
@@ -521,6 +528,7 @@ fun DueRecurringConfirmDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -534,7 +542,7 @@ fun DueRecurringConfirmDialog(
         },
         title = {
             Text(
-                text = "周期账单到期提醒（${dueList.size} 笔）",
+                text = s.dueRecurringTitle(dueList.size),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -574,7 +582,7 @@ fun DueRecurringConfirmDialog(
                                         fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "${Formatters.formatDate(item.dueDate)} · ${bill.category}",
+                                        text = "${Formatters.formatDate(item.dueDate)} · ${s.categoryDisplayName(bill.category)}",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = colors.textSecondary
                                     )
@@ -592,7 +600,7 @@ fun DueRecurringConfirmDialog(
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 TextButton(onClick = { onSkipOne(item) }) {
-                                    Text("跳过本期", color = colors.textSecondary)
+                                    Text(s.skipThisPeriod, color = colors.textSecondary)
                                 }
                                 TextButton(onClick = { onConfirmOne(item) }) {
                                     Icon(
@@ -601,7 +609,7 @@ fun DueRecurringConfirmDialog(
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("确认入账", fontWeight = FontWeight.SemiBold)
+                                    Text(s.confirmPost, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
@@ -611,12 +619,12 @@ fun DueRecurringConfirmDialog(
         },
         confirmButton = {
             TextButton(onClick = onConfirmAll) {
-                Text("一键全部入账", fontWeight = FontWeight.Bold)
+                Text(s.confirmAllPost, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("稍后处理")
+                Text(s.handleLater)
             }
         }
     )

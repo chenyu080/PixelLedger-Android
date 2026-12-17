@@ -23,7 +23,7 @@
                 android:id="@+id/widget_month_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="像素记账 · 本月"
+                android:text="@string/widget_preview_title"
                 android:textColor="#CCFBF1"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -33,7 +33,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="剩余日均可用"
+                android:text="@string/widget_preview_label"
                 android:textColor="#E2F8F5"
                 android:textSize="11sp" />
 
@@ -42,7 +42,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="1dp"
-                android:text="¥0.00"
+                android:text="@string/widget_preview_value"
                 android:textColor="#FFFFFF"
                 android:textSize="22sp"
                 android:textStyle="bold" />
@@ -58,7 +58,7 @@
             android:paddingTop="10dp"
             android:paddingRight="14dp"
             android:paddingBottom="10dp"
-            android:text="+ 记一笔"
+            android:text="@string/widget_preview_add"
             android:textColor="#352854"
             android:textSize="13sp"
             android:textStyle="bold" />
@@ -83,7 +83,7 @@
             android:layout_weight="1"
             android:ellipsize="end"
             android:maxLines="1"
-            android:text="本月支出 ¥0.00 · 日均 ¥0.00"
+            android:text="@string/widget_preview_sub"
             android:textColor="#FFFFFF"
             android:textSize="11sp" />
 
@@ -92,7 +92,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="8dp"
-            android:text="正常"
+            android:text="@string/widget_preview_status"
             android:textColor="#A7F3D0"
             android:textSize="11sp"
             android:textStyle="bold" />

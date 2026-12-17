@@ -1,6 +1,8 @@
 package com.pocketledger.app.ui
 
+import com.pocketledger.app.data.AppCurrency
 import com.pocketledger.app.data.BillingPeriod
+import com.pocketledger.app.data.ResolvedLanguage
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -12,21 +14,48 @@ import java.util.Locale
 import kotlin.math.abs
 
 object Formatters {
-    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.CHINA)
-    private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.CHINA)
-    private val dateFormatter = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
-    private val shortDateFormatter = DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
-    private val monthFormatter = DateTimeFormatter.ofPattern("yyyy年M月", Locale.CHINA)
+    @Volatile
+    var currentCurrency: AppCurrency = AppCurrency.CNY
+        private set
 
-    fun formatCents(cents: Long, showSign: Boolean = false): String {
+    @Volatile
+    var currentLanguage: ResolvedLanguage = ResolvedLanguage.ZH_CN
+        private set
+
+    fun apply(language: ResolvedLanguage, currency: AppCurrency) {
+        currentLanguage = language
+        currentCurrency = currency
+    }
+
+    fun currencySymbol(): String = currentCurrency.symbol
+
+    private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+    private val dateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
+
+    private val dateFmtZh = DateTimeFormatter.ofPattern("yyyy年M月d日", Locale.CHINA)
+    private val dateFmtEn = DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.US)
+    private val shortDateFmtZh = DateTimeFormatter.ofPattern("M月d日", Locale.CHINA)
+    private val shortDateFmtEn = DateTimeFormatter.ofPattern("MMM d", Locale.US)
+    private val monthFmtZh = DateTimeFormatter.ofPattern("yyyy年M月", Locale.CHINA)
+    private val monthFmtEn = DateTimeFormatter.ofPattern("MMM yyyy", Locale.US)
+
+    fun formatCents(
+        cents: Long,
+        showSign: Boolean = false,
+        currency: AppCurrency = currentCurrency
+    ): String {
         val absCents = abs(cents)
-        val yuan = absCents / 100
-        val fen = absCents % 100
-        val formatted = String.format(Locale.US, "%d.%02d", yuan, fen)
+        val major = absCents / 100
+        val minor = absCents % 100
+        val formatted = if (currency.decimals == 0 && minor == 0L) {
+            String.format(Locale.US, "%d", major)
+        } else {
+            String.format(Locale.US, "%d.%02d", major, minor)
+        }
         return when {
-            cents < 0 -> "-¥$formatted"
-            showSign && cents > 0 -> "+¥$formatted"
-            else -> "¥$formatted"
+            cents < 0 -> "-${currency.symbol}$formatted"
+            showSign && cents > 0 -> "+${currency.symbol}$formatted"
+            else -> "${currency.symbol}$formatted"
         }
     }
 
@@ -40,57 +69,116 @@ object Formatters {
         return dt.format(dateTimeFormatter)
     }
 
-    fun formatDate(date: LocalDate): String = date.format(dateFormatter)
-
-    fun formatShortDate(date: LocalDate): String = date.format(shortDateFormatter)
-
-    fun formatWeekdayShort(date: LocalDate): String {
-        return when (date.dayOfWeek) {
-            DayOfWeek.MONDAY -> "周一"
-            DayOfWeek.TUESDAY -> "周二"
-            DayOfWeek.WEDNESDAY -> "周三"
-            DayOfWeek.THURSDAY -> "周四"
-            DayOfWeek.FRIDAY -> "周五"
-            DayOfWeek.SATURDAY -> "周六"
-            DayOfWeek.SUNDAY -> "周日"
-            else -> ""
+    fun formatDate(date: LocalDate, lang: ResolvedLanguage = currentLanguage): String {
+        return when (lang) {
+            ResolvedLanguage.EN -> date.format(dateFmtEn)
+            ResolvedLanguage.ZH_CN, ResolvedLanguage.ZH_TW, ResolvedLanguage.JA -> date.format(dateFmtZh)
         }
     }
 
-    fun formatShortDateWithWeekday(date: LocalDate): String {
-        return "${date.format(shortDateFormatter)} ${formatWeekdayShort(date)}"
+    fun formatShortDate(date: LocalDate, lang: ResolvedLanguage = currentLanguage): String {
+        return when (lang) {
+            ResolvedLanguage.EN -> date.format(shortDateFmtEn)
+            ResolvedLanguage.ZH_CN, ResolvedLanguage.ZH_TW, ResolvedLanguage.JA -> date.format(shortDateFmtZh)
+        }
     }
 
-    fun formatWeekRange(weekStart: LocalDate): String {
+    fun formatWeekdayShort(date: LocalDate, lang: ResolvedLanguage = currentLanguage): String {
+        return when (lang) {
+            ResolvedLanguage.EN -> when (date.dayOfWeek) {
+                DayOfWeek.MONDAY -> "Mon"
+                DayOfWeek.TUESDAY -> "Tue"
+                DayOfWeek.WEDNESDAY -> "Wed"
+                DayOfWeek.THURSDAY -> "Thu"
+                DayOfWeek.FRIDAY -> "Fri"
+                DayOfWeek.SATURDAY -> "Sat"
+                DayOfWeek.SUNDAY -> "Sun"
+                else -> ""
+            }
+            ResolvedLanguage.JA -> when (date.dayOfWeek) {
+                DayOfWeek.MONDAY -> "月"
+                DayOfWeek.TUESDAY -> "火"
+                DayOfWeek.WEDNESDAY -> "水"
+                DayOfWeek.THURSDAY -> "木"
+                DayOfWeek.FRIDAY -> "金"
+                DayOfWeek.SATURDAY -> "土"
+                DayOfWeek.SUNDAY -> "日"
+                else -> ""
+            }
+            ResolvedLanguage.ZH_TW -> when (date.dayOfWeek) {
+                DayOfWeek.MONDAY -> "週一"
+                DayOfWeek.TUESDAY -> "週二"
+                DayOfWeek.WEDNESDAY -> "週三"
+                DayOfWeek.THURSDAY -> "週四"
+                DayOfWeek.FRIDAY -> "週五"
+                DayOfWeek.SATURDAY -> "週六"
+                DayOfWeek.SUNDAY -> "週日"
+                else -> ""
+            }
+            ResolvedLanguage.ZH_CN -> when (date.dayOfWeek) {
+                DayOfWeek.MONDAY -> "周一"
+                DayOfWeek.TUESDAY -> "周二"
+                DayOfWeek.WEDNESDAY -> "周三"
+                DayOfWeek.THURSDAY -> "周四"
+                DayOfWeek.FRIDAY -> "周五"
+                DayOfWeek.SATURDAY -> "周六"
+                DayOfWeek.SUNDAY -> "周日"
+                else -> ""
+            }
+        }
+    }
+
+    fun formatShortDateWithWeekday(date: LocalDate, lang: ResolvedLanguage = currentLanguage): String {
+        return "${formatShortDate(date, lang)} ${formatWeekdayShort(date, lang)}"
+    }
+
+    fun formatWeekRange(weekStart: LocalDate, lang: ResolvedLanguage = currentLanguage): String {
         val weekEnd = weekStart.plusDays(6)
         return if (weekStart.year == weekEnd.year) {
-            "${weekStart.format(shortDateFormatter)} - ${weekEnd.format(shortDateFormatter)}"
+            "${formatShortDate(weekStart, lang)} - ${formatShortDate(weekEnd, lang)}"
         } else {
-            "${weekStart.format(dateFormatter)} - ${weekEnd.format(dateFormatter)}"
+            "${formatDate(weekStart, lang)} - ${formatDate(weekEnd, lang)}"
         }
     }
 
-    fun formatMonth(month: YearMonth): String = month.format(monthFormatter)
-
-    fun formatPeriodTitle(period: BillingPeriod): String {
-        val base = period.anchorMonth.format(monthFormatter)
-        return if (period.isCustomCycle) "${base}账期" else base
+    fun formatMonth(month: YearMonth, lang: ResolvedLanguage = currentLanguage): String {
+        return when (lang) {
+            ResolvedLanguage.EN -> month.format(monthFmtEn)
+            ResolvedLanguage.ZH_CN, ResolvedLanguage.ZH_TW, ResolvedLanguage.JA -> month.format(monthFmtZh)
+        }
     }
 
-    fun formatPeriodRange(period: BillingPeriod): String {
+    fun formatPeriodTitle(period: BillingPeriod, lang: ResolvedLanguage = currentLanguage): String {
+        val base = formatMonth(period.anchorMonth, lang)
+        return if (period.isCustomCycle) {
+            when (lang) {
+                ResolvedLanguage.ZH_CN -> "${base}账期"
+                ResolvedLanguage.ZH_TW -> "${base}帳期"
+                ResolvedLanguage.EN -> "$base Cycle"
+                ResolvedLanguage.JA -> "${base}集計期間"
+            }
+        } else {
+            base
+        }
+    }
+
+    fun formatPeriodRange(period: BillingPeriod, lang: ResolvedLanguage = currentLanguage): String {
         val start = period.startDate
         val end = period.endDateInclusive
         return if (start.year == end.year) {
-            "${start.format(shortDateFormatter)} - ${end.format(shortDateFormatter)}"
+            "${formatShortDate(start, lang)} - ${formatShortDate(end, lang)}"
         } else {
-            "${start.format(dateFormatter)} - ${end.format(dateFormatter)}"
+            "${formatDate(start, lang)} - ${formatDate(end, lang)}"
         }
     }
 
-    fun formatPeriodWithRange(period: BillingPeriod): String {
-        val title = formatPeriodTitle(period)
+    fun formatPeriodWithRange(period: BillingPeriod, lang: ResolvedLanguage = currentLanguage): String {
+        val title = formatPeriodTitle(period, lang)
         return if (period.isCustomCycle) {
-            "$title（${formatPeriodRange(period)}）"
+            when (lang) {
+                ResolvedLanguage.EN -> "$title (${formatPeriodRange(period, lang)})"
+                else -> "$title（${formatPeriodRange(period, lang)}）"
+            }
         } else {
             title
         }

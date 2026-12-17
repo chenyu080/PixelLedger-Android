@@ -69,6 +69,7 @@ fun BillingCycleDialog(
     onSave: (isCustomCycle: Boolean, customStartDay: Int) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     var isCustom by remember(currentConfig) { mutableStateOf(currentConfig.isCustomCycle) }
     var selectedDay by remember(currentConfig) {
         mutableIntStateOf(
@@ -94,7 +95,7 @@ fun BillingCycleDialog(
         },
         title = {
             Text(
-                text = "账期计算模式",
+                text = s.billingCycleModeTitle,
                 fontWeight = FontWeight.Bold
             )
         },
@@ -106,7 +107,7 @@ fun BillingCycleDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "选择每个月账单与预算的起止统计方式：",
+                    text = s.billingCycleChoosePrompt,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -120,7 +121,7 @@ fun BillingCycleDialog(
                         onClick = { isCustom = false },
                         label = {
                             Text(
-                                text = "固定每月1日开始",
+                                text = s.fixedFirstDay,
                                 fontWeight = if (!isCustom) FontWeight.SemiBold else FontWeight.Normal
                             )
                         },
@@ -132,7 +133,7 @@ fun BillingCycleDialog(
                         onClick = { isCustom = true },
                         label = {
                             Text(
-                                text = "自定义起始日",
+                                text = s.customStartDay,
                                 fontWeight = if (isCustom) FontWeight.SemiBold else FontWeight.Normal
                             )
                         },
@@ -142,7 +143,7 @@ fun BillingCycleDialog(
 
                 if (isCustom) {
                     Text(
-                        text = "常用发薪日 / 账单日快捷选择：",
+                        text = s.quickPaydayPresets,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary
                     )
@@ -151,13 +152,13 @@ fun BillingCycleDialog(
                             FilterChip(
                                 selected = selectedDay == d,
                                 onClick = { selectedDay = d },
-                                label = { Text("${d}日") }
+                                label = { Text(s.dayOfMonthChip(d)) }
                             )
                         }
                     }
 
                     Text(
-                        text = "或选择每月具体起始日（2日 ~ 31日）：",
+                        text = s.pickExactDayPrompt,
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.textSecondary
                     )
@@ -176,7 +177,7 @@ fun BillingCycleDialog(
 
                     if (selectedDay >= 29) {
                         Text(
-                            text = "注：遇到 2 月等没有 ${selectedDay} 日的月份，将自动从该月最后一天起算。",
+                            text = s.shortMonthNote(selectedDay),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary
                         )
@@ -195,17 +196,16 @@ fun BillingCycleDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = if (!isCustom) {
-                                "当前模式：自然月（每月 1 日 - 月末）"
-                            } else {
-                                "当前模式：每月 ${selectedDay} 日开始计算"
-                            },
+                            text = s.currentModeSummary(isCustom, selectedDay),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.brandAccent
                         )
                         Text(
-                            text = "本账期范围：${Formatters.formatPeriodRange(previewPeriod)}（共 ${previewPeriod.totalDays} 天）",
+                            text = s.periodRangeSummary(
+                                Formatters.formatPeriodRange(previewPeriod),
+                                previewPeriod.totalDays
+                            ),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface
                         )
@@ -217,12 +217,12 @@ fun BillingCycleDialog(
             TextButton(
                 onClick = { onSave(isCustom, if (isCustom) selectedDay else 1) }
             ) {
-                Text("确定应用", fontWeight = FontWeight.SemiBold)
+                Text(s.applyConfirm, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(s.cancel)
             }
         }
     )
@@ -234,6 +234,7 @@ fun MonthlyBudgetCard(
     onEditClick: () -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     val isWarning = summary.alertLevel == BudgetAlertLevel.WARNING
     val isExceeded = summary.alertLevel == BudgetAlertLevel.EXCEEDED
 
@@ -284,7 +285,7 @@ fun MonthlyBudgetCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "账期总预算与日均额度",
+                        text = s.monthlyBudgetCardTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = if (isWarning) colors.warningText else MaterialTheme.colorScheme.onSurface
@@ -307,7 +308,7 @@ fun MonthlyBudgetCard(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
-                            text = if (summary.hasBudget) "调整" else "去设置",
+                            text = if (summary.hasBudget) s.adjust else s.goSet,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = accentColor
@@ -319,7 +320,7 @@ fun MonthlyBudgetCard(
             if (!summary.hasBudget) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "设置每期支出上限和预警线（如 80%），实时查看剩余日均可使用额度并在快超支时提醒。",
+                    text = s.budgetEmptyHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -334,7 +335,7 @@ fun MonthlyBudgetCard(
                 ) {
                     Column {
                         Text(
-                            text = if (isExceeded) "已超支" else "本期剩余可用",
+                            text = if (isExceeded) s.exceededLabel else s.remainingAvailableLabel,
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isWarning) colors.warningText else colors.textSecondary
                         )
@@ -352,7 +353,7 @@ fun MonthlyBudgetCard(
 
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            text = "已用 $percentStr（预警线 ${summary.warningThresholdPercent}%）",
+                            text = s.budgetUsedSummary(percentStr, summary.warningThresholdPercent),
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.SemiBold,
                             color = accentColor
@@ -380,24 +381,14 @@ fun MonthlyBudgetCard(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            val elapsedCaption = when {
-                summary.isCurrentMonth -> "已过 ${summary.elapsedDays} 天"
-                summary.isPastMonth -> "全期 ${summary.totalDaysInMonth} 天"
-                else -> "尚未开始"
-            }
+            val elapsedCaption = s.elapsedDaysTag(summary)
 
             val remainingDailyValue = when {
-                !summary.hasBudget -> "未设置"
-                summary.isPastMonth -> "已结束"
+                !summary.hasBudget -> s.notSet
+                summary.isPastMonth -> s.ended
                 else -> Formatters.formatCents(summary.remainingDailyAvailableInCents ?: 0L)
             }
-            val remainingDailyCaption = when {
-                !summary.hasBudget -> "设预算后计算"
-                summary.isPastMonth -> "该期已结束"
-                isExceeded -> "已超支（剩 ${summary.remainingDays} 天）"
-                summary.isCurrentMonth -> "含今日剩 ${summary.remainingDays} 天"
-                else -> "全期 ${summary.remainingDays} 天"
-            }
+            val remainingDailyCaption = s.remainingDaysSub(summary)
             val remainingDailyColor = when {
                 !summary.hasBudget || summary.isPastMonth -> colors.textSecondary
                 isExceeded -> colors.expense
@@ -410,7 +401,7 @@ fun MonthlyBudgetCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 DailyQuotaMetricTile(
-                    label = "日均使用额度",
+                    label = s.dailyUsedLabel,
                     value = Formatters.formatCents(summary.dailyAverageSpentInCents),
                     caption = elapsedCaption,
                     valueColor = MaterialTheme.colorScheme.onSurface,
@@ -419,7 +410,7 @@ fun MonthlyBudgetCard(
                 )
 
                 DailyQuotaMetricTile(
-                    label = "剩余日均可用",
+                    label = s.dailyAvailLabel,
                     value = remainingDailyValue,
                     caption = remainingDailyCaption,
                     valueColor = remainingDailyColor,
@@ -432,9 +423,9 @@ fun MonthlyBudgetCard(
                 Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = if (isExceeded) {
-                        "本账期支出已超出预算，请注意控制后续消费！"
+                        s.budgetExceededBanner
                     } else {
-                        "预算预警：本账期支出已达预警线（${summary.warningThresholdPercent}%），请按剩余日均额度合理安排开销。"
+                        s.budgetWarningBanner(summary.warningThresholdPercent)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Medium,
@@ -452,6 +443,7 @@ fun CategoryBudgetsCard(
     onEditStatusClick: (CategoryBudgetStatus) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -468,7 +460,7 @@ fun CategoryBudgetsCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "分类独立预算",
+                    text = s.categoryBudgetsTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -491,7 +483,7 @@ fun CategoryBudgetsCard(
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Text(
-                            text = "添加限额",
+                            text = s.addLimit,
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.brandAccent
@@ -504,7 +496,7 @@ fun CategoryBudgetsCard(
 
             if (statuses.isEmpty()) {
                 Text(
-                    text = "可单独为“餐饮”“购物”“娱乐”等消费分类设定每期子上限，超支单独提醒。",
+                    text = s.categoryBudgetsHint,
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary
                 )
@@ -536,7 +528,7 @@ fun CategoryBudgetsCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = st.category,
+                                text = s.categoryDisplayName(st.category),
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.weight(1f)
@@ -548,7 +540,7 @@ fun CategoryBudgetsCard(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (st.alertLevel == BudgetAlertLevel.EXCEEDED) "超支" else pctText,
+                                text = if (st.alertLevel == BudgetAlertLevel.EXCEEDED) s.overLimitShort else pctText,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = barColor
@@ -587,15 +579,21 @@ fun CategoryBudgetDialog(
     onRemove: (category: String) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
+    val currency = LocalAppCurrency.current
     var selectedCategory by remember(editingStatus, expenseCategories) {
         mutableStateOf(
             editingStatus?.category ?: expenseCategories.firstOrNull().orEmpty()
         )
     }
-    var amountText by remember(editingStatus) {
+    var amountText by remember(editingStatus, currency) {
         mutableStateOf(
             if (editingStatus != null) {
-                String.format(Locale.US, "%.2f", editingStatus.budgetInCents / 100.0)
+                if (currency.decimals == 0 && editingStatus.budgetInCents % 100L == 0L) {
+                    (editingStatus.budgetInCents / 100L).toString()
+                } else {
+                    String.format(Locale.US, "%.2f", editingStatus.budgetInCents / 100.0)
+                }
             } else {
                 ""
             }
@@ -607,7 +605,7 @@ fun CategoryBudgetDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = if (editingStatus == null) "添加分类独立预算" else "调整「${editingStatus.category}」预算",
+                text = if (editingStatus == null) s.addCategoryBudgetTitle else s.editCategoryBudgetTitle(editingStatus.category),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -615,7 +613,7 @@ fun CategoryBudgetDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (editingStatus == null) {
                     Text(
-                        text = "选择消费分类",
+                        text = s.pickExpenseCat,
                         style = MaterialTheme.typography.labelLarge
                     )
                     FlowRow(
@@ -629,7 +627,7 @@ fun CategoryBudgetDialog(
                                     selectedCategory = cat
                                     errorMessage = null
                                 },
-                                label = { Text(cat) }
+                                label = { Text(s.categoryDisplayName(cat)) }
                             )
                         }
                     }
@@ -650,9 +648,9 @@ fun CategoryBudgetDialog(
                             errorMessage = null
                         }
                     },
-                    label = { Text("该分类每期限额") },
-                    prefix = { Text("¥ ", fontWeight = FontWeight.Bold) },
-                    placeholder = { Text("例如：800.00") },
+                    label = { Text(s.categoryLimitLabel) },
+                    prefix = { Text("${currency.symbol} ", fontWeight = FontWeight.Bold) },
+                    placeholder = { Text(s.categoryLimitPlaceholder) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth()
@@ -672,24 +670,24 @@ fun CategoryBudgetDialog(
                 onClick = {
                     val cents = Formatters.parseYuanToCents(amountText)
                     when {
-                        selectedCategory.isBlank() -> errorMessage = "请选择一个分类"
-                        cents == null -> errorMessage = "请输入大于 0 的预算金额"
+                        selectedCategory.isBlank() -> errorMessage = s.pickCategoryShortErr
+                        cents == null -> errorMessage = s.enterPositiveBudgetErr
                         else -> onSave(selectedCategory, cents)
                     }
                 }
             ) {
-                Text("保存", fontWeight = FontWeight.SemiBold)
+                Text(s.save, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             Row {
                 if (editingStatus != null) {
                     TextButton(onClick = { onRemove(editingStatus.category) }) {
-                        Text("删除限额", color = colors.expense)
+                        Text(s.deleteLimit, color = colors.expense)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         }
@@ -746,6 +744,7 @@ fun CompactBudgetAlertBanner(
     if (!summary.hasBudget) return
 
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     val isExceeded = summary.alertLevel == BudgetAlertLevel.EXCEEDED
     val isWarning = summary.alertLevel == BudgetAlertLevel.WARNING
 
@@ -767,17 +766,13 @@ fun CompactBudgetAlertBanner(
 
     val percentStr = String.format(Locale.US, "%.1f%%", summary.usagePercent)
     val periodLabel = Formatters.formatPeriodTitle(summary.period)
-    val headline = when {
-        isExceeded -> "${periodLabel}已超支 ${Formatters.formatCents(-summary.remainingInCents)}（已用 $percentStr）"
-        isWarning -> "${periodLabel}预算预警：已用 $percentStr，剩余 ${Formatters.formatCents(summary.remainingInCents)}"
-        else -> "${periodLabel}预算进度：已用 $percentStr，剩余 ${Formatters.formatCents(summary.remainingInCents)}"
-    }
+    val headline = s.compactBudgetBannerText(periodLabel, summary, percentStr)
 
     val dailyUsedStr = Formatters.formatCents(summary.dailyAverageSpentInCents)
     val dailyAvailStr = when {
-        summary.isPastMonth -> "本期已结束"
+        summary.isPastMonth -> s.ended
         summary.remainingDailyAvailableInCents != null -> {
-            "${Formatters.formatCents(summary.remainingDailyAvailableInCents!!)}/天（剩${summary.remainingDays}天）"
+            "${Formatters.formatCents(summary.remainingDailyAvailableInCents!!)} (${s.remainingDaysSub(summary)})"
         }
         else -> "-"
     }
@@ -815,7 +810,7 @@ fun CompactBudgetAlertBanner(
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = "日均已用 $dailyUsedStr  ·  剩余日均可用 $dailyAvailStr",
+                    text = "${s.dailyUsedLabel}: $dailyUsedStr  ·  ${s.dailyAvailLabel}: $dailyAvailStr",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (isWarning) colors.warningText else colors.textSecondary
                 )
@@ -832,10 +827,16 @@ fun BudgetSettingDialog(
     onClear: (clearDefault: Boolean) -> Unit
 ) {
     val colors = LocalLedgerColors.current
-    var amountText by remember(summary) {
+    val s = LocalAppStrings.current
+    val currency = LocalAppCurrency.current
+    var amountText by remember(summary, currency) {
         mutableStateOf(
             if (summary.hasBudget) {
-                String.format(Locale.US, "%.2f", summary.budgetInCents / 100.0)
+                if (currency.decimals == 0 && summary.budgetInCents % 100L == 0L) {
+                    (summary.budgetInCents / 100L).toString()
+                } else {
+                    String.format(Locale.US, "%.2f", summary.budgetInCents / 100.0)
+                }
             } else {
                 ""
             }
@@ -861,7 +862,7 @@ fun BudgetSettingDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "设置 ${Formatters.formatPeriodTitle(summary.period)} 总预算",
+                text = s.budgetSettingTitle(Formatters.formatPeriodTitle(summary.period)),
                 fontWeight = FontWeight.Bold
             )
         },
@@ -882,13 +883,16 @@ fun BudgetSettingDialog(
                             errorMessage = null
                         }
                     },
-                    label = { Text("账期支出预算") },
-                    prefix = { Text("¥ ", fontWeight = FontWeight.Bold) },
-                    placeholder = { Text("例如：2000.00") },
+                    label = { Text(s.cycleExpenseBudgetLabel) },
+                    prefix = { Text("${currency.symbol} ", fontWeight = FontWeight.Bold) },
+                    placeholder = { Text(s.budgetPlaceholder) },
                     supportingText = if (previewDaily != null) {
                         {
                             Text(
-                                text = "折合本期（${summary.totalDaysInMonth}天）日均预算约 ${Formatters.formatCents(previewDaily)}/天"
+                                text = s.dailyBudgetPreview(
+                                    summary.totalDaysInMonth,
+                                    Formatters.formatCents(previewDaily)
+                                )
                             )
                         }
                     } else {
@@ -900,7 +904,7 @@ fun BudgetSettingDialog(
                 )
 
                 Text(
-                    text = "预警提醒比例（同时适用于总预算与分类预算）",
+                    text = s.warningRatioLabel,
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -926,7 +930,7 @@ fun BudgetSettingDialog(
                         onCheckedChange = { applyAsDefault = it }
                     )
                     Text(
-                        text = "设为每期默认预算",
+                        text = s.applyAsDefaultBudget,
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
@@ -945,24 +949,24 @@ fun BudgetSettingDialog(
                 onClick = {
                     val cents = Formatters.parseYuanToCents(amountText)
                     if (cents == null) {
-                        errorMessage = "请输入大于 0 的预算金额"
+                        errorMessage = s.enterPositiveBudgetErr
                     } else {
                         onSave(cents, thresholdPercent, applyAsDefault)
                     }
                 }
             ) {
-                Text("保存", fontWeight = FontWeight.SemiBold)
+                Text(s.save, fontWeight = FontWeight.SemiBold)
             }
         },
         dismissButton = {
             Row {
                 if (summary.hasBudget) {
                     TextButton(onClick = { onClear(applyAsDefault) }) {
-                        Text("关闭预算", color = colors.expense)
+                        Text(s.disableBudget, color = colors.expense)
                     }
                 }
                 TextButton(onClick = onDismiss) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         }
@@ -975,6 +979,7 @@ fun BudgetAlertDialog(
     onDismiss: () -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     val monthSummary = payload.monthSummary
     val catAlert = payload.categoryAlert
 
@@ -993,7 +998,7 @@ fun BudgetAlertDialog(
         },
         title = {
             Text(
-                text = if (isExceeded) "预算超支提醒" else "预算预警提醒",
+                text = if (isExceeded) s.budgetAlertExceededTitle else s.budgetAlertWarningTitle,
                 fontWeight = FontWeight.Bold,
                 color = if (isExceeded) colors.expense else colors.warningText
             )
@@ -1001,21 +1006,12 @@ fun BudgetAlertDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (monthSummary != null) {
-                    val pct = String.format(Locale.US, "%.1f%%", monthSummary.usagePercent)
+                    val pctInt = monthSummary.usagePercent.toInt()
                     Text(
-                        text = "【账期总预算】${Formatters.formatPeriodTitle(monthSummary.period)} 累计支出 ${Formatters.formatCents(monthSummary.spentInCents)} / ${Formatters.formatCents(monthSummary.budgetInCents)}（$pct）。",
+                        text = s.budgetAlertMonthSummary(monthSummary, pctInt),
                         style = MaterialTheme.typography.bodyMedium
                     )
-                    val detailLine = if (monthSummary.alertLevel == BudgetAlertLevel.EXCEEDED) {
-                        "已超支 ${Formatters.formatCents(-monthSummary.remainingInCents)}，日均已用 ${Formatters.formatCents(monthSummary.dailyAverageSpentInCents)}/天。"
-                    } else {
-                        val dailyAvail = monthSummary.remainingDailyAvailableInCents
-                        if (dailyAvail != null && monthSummary.remainingDays > 0) {
-                            "剩余 ${Formatters.formatCents(monthSummary.remainingInCents)}，余下 ${monthSummary.remainingDays} 天日均可用 ${Formatters.formatCents(dailyAvail)}。"
-                        } else {
-                            "剩余可用 ${Formatters.formatCents(monthSummary.remainingInCents)}。"
-                        }
-                    }
+                    val detailLine = s.budgetAlertMonthDetail(monthSummary)
                     Text(
                         text = detailLine,
                         style = MaterialTheme.typography.bodySmall,
@@ -1025,9 +1021,9 @@ fun BudgetAlertDialog(
                 }
 
                 if (catAlert != null) {
-                    val pct = String.format(Locale.US, "%.1f%%", catAlert.usagePercent)
+                    val pctInt = catAlert.usagePercent.toInt()
                     Text(
-                        text = "【分类限额 · ${catAlert.category}】本期已用 ${Formatters.formatCents(catAlert.spentInCents)} / ${Formatters.formatCents(catAlert.budgetInCents)}（$pct）。",
+                        text = s.budgetAlertCatSummary(catAlert, pctInt),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = if (catAlert.alertLevel == BudgetAlertLevel.EXCEEDED) colors.expense else colors.warningText
@@ -1037,7 +1033,7 @@ fun BudgetAlertDialog(
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("知道了", fontWeight = FontWeight.SemiBold)
+                Text(s.gotIt, fontWeight = FontWeight.SemiBold)
             }
         }
     )

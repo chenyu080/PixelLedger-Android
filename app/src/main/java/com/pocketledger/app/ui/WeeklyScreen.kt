@@ -55,6 +55,7 @@ fun WeeklyScreen(
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     val weekEnd = remember(weekStart) { weekStart.plusDays(6) }
     val today = LocalDate.now()
     val currentWeekStart = remember(today) {
@@ -114,19 +115,19 @@ fun WeeklyScreen(
                         IconButton(onClick = onPreviousWeek) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "上一周"
+                                contentDescription = s.prevWeek
                             )
                         }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(
-                                text = Formatters.formatWeekRange(weekStart) + if (isCurrentWeek) " · 本周" else "",
+                                text = Formatters.formatWeekRange(weekStart) + if (isCurrentWeek) s.thisWeekSuffix else "",
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${weekStart.year}年 · 周一至周日（7天）",
+                                text = s.weekSubtitle(weekStart.year),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary
                             )
@@ -135,7 +136,7 @@ fun WeeklyScreen(
                         IconButton(onClick = onNextWeek) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "下一周"
+                                contentDescription = s.nextWeek
                             )
                         }
                     }
@@ -148,7 +149,7 @@ fun WeeklyScreen(
                             contentAlignment = Alignment.Center
                         ) {
                             TextButton(onClick = onBackToCurrentWeek) {
-                                Text("回到本周")
+                                Text(s.backToCurrentWeek)
                             }
                         }
                     }
@@ -158,7 +159,7 @@ fun WeeklyScreen(
 
         item {
             SummaryCard(
-                title = "周度收支概览",
+                title = s.weeklyOverview,
                 expenseCents = totalExpense,
                 incomeCents = totalIncome,
                 balanceCents = netBalance,
@@ -168,7 +169,7 @@ fun WeeklyScreen(
 
         item {
             SpendingTrendChartCard(
-                title = "本周消费趋势图",
+                title = s.weeklyTrendTitle,
                 startDate = weekStart,
                 endDateInclusive = weekEnd,
                 transactions = transactions,
@@ -180,7 +181,7 @@ fun WeeklyScreen(
 
         item {
             CategoryTotalsCard(
-                title = "本周各类消费总和",
+                title = s.weeklyCategoryTotals,
                 expenseByCategory = expenseByCategory,
                 incomeByCategory = incomeByCategory,
                 selectedFilterCategory = filterCategory,
@@ -191,8 +192,8 @@ fun WeeklyScreen(
         if (transactions.isEmpty()) {
             item {
                 EmptyBillCard(
-                    message = "这一周还没有账单记录",
-                    subMessage = "点击右下角「记一笔」开始记录吧"
+                    message = s.emptyWeeklyTitle,
+                    subMessage = s.emptyTapAddSub
                 )
             }
         } else {
@@ -206,16 +207,16 @@ fun WeeklyScreen(
                 ) {
                     Text(
                         text = if (filterCategory == null) {
-                            "本周按日账单明细"
+                            s.weeklyDetailsTitle
                         } else {
-                            "已筛选「$filterCategory」（${displayedTransactions.size} 笔）"
+                            s.filteredSummary(filterCategory!!, displayedTransactions.size)
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textSecondary
                     )
                     if (filterCategory != null) {
                         TextButton(onClick = { filterCategory = null }) {
-                            Text("显示全部")
+                            Text(s.showAll)
                         }
                     }
                 }
@@ -240,7 +241,7 @@ fun WeeklyScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "支 ${Formatters.formatCents(dayExpense)}  收 ${Formatters.formatCents(dayIncome)}",
+                                text = "${s.expenseShort} ${Formatters.formatCents(dayExpense)}  ${s.incomeShort} ${Formatters.formatCents(dayIncome)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.textSecondary
                             )

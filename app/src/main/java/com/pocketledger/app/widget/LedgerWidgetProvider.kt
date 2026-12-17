@@ -15,7 +15,9 @@ import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetAlertLevel
 import com.pocketledger.app.data.BudgetPreferences
 import com.pocketledger.app.data.BudgetSummary
+import com.pocketledger.app.data.LocalizationPreferences
 import com.pocketledger.app.data.TransactionEntity
+import com.pocketledger.app.ui.AppStrings
 import com.pocketledger.app.ui.Formatters
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -62,6 +64,12 @@ class LedgerWidgetProvider : AppWidgetProvider() {
             appWidgetIds: IntArray
         ) {
             val budgetPrefs = BudgetPreferences(context)
+            val localizationPrefs = LocalizationPreferences(context)
+            val resolvedLang = localizationPrefs.getLanguage().resolve()
+            val appCurrency = localizationPrefs.getCurrency()
+            Formatters.apply(resolvedLang, appCurrency)
+            val s = AppStrings(resolvedLang)
+
             val cycleConfig = budgetPrefs.getBillingCycleConfig()
             val today = LocalDate.now()
             val currentPeriod = BillingPeriod.containing(today, cycleConfig.effectiveStartDay)
@@ -109,39 +117,43 @@ class LedgerWidgetProvider : AppWidgetProvider() {
             val statusColor: Int
 
             if (summary.hasBudget) {
-                primaryLabel = "剩余日均可用（剩 ${summary.remainingDays} 天）"
+                primaryLabel = s.widgetRemainingDailyLabel(summary.remainingDays)
                 primaryValue = Formatters.formatCents(summary.remainingDailyAvailableInCents ?: 0L)
                 when (summary.alertLevel) {
                     BudgetAlertLevel.EXCEEDED -> {
-                        statusText = "已超支"
+                        statusText = s.widgetStatusExceeded
                         statusColor = Color.parseColor("#FECACA")
                     }
                     BudgetAlertLevel.WARNING -> {
-                        statusText = "接近上限"
+                        statusText = s.widgetStatusWarning
                         statusColor = Color.parseColor("#FDE68A")
                     }
                     else -> {
-                        statusText = "预算正常"
+                        statusText = s.widgetStatusNormal
                         statusColor = Color.parseColor("#A7F3D0")
                     }
                 }
             } else {
-                primaryLabel = if (currentPeriod.isCustomCycle) "本账期累计支出" else "本月累计支出"
+                primaryLabel = s.widgetPeriodSpentLabel(currentPeriod.isCustomCycle)
                 primaryValue = Formatters.formatCents(summary.spentInCents)
-                statusText = "未设预算"
+                statusText = s.widgetStatusNoBudget
                 statusColor = Color.parseColor("#CCFBF1")
             }
 
-            val subInfo = "已支出 ${Formatters.formatCents(summary.spentInCents)} · 日均 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}"
+            val subInfo = s.widgetSubInfo(
+                Formatters.formatCents(summary.spentInCents),
+                Formatters.formatCents(summary.dailyAverageSpentInCents)
+            )
 
             appWidgetIds.forEach { widgetId ->
                 val views = RemoteViews(context.packageName, R.layout.widget_ledger).apply {
-                    setTextViewText(R.id.widget_month_title, "像素记账 · $periodLabel")
+                    setTextViewText(R.id.widget_month_title, s.widgetTitle(periodLabel))
                     setTextViewText(R.id.widget_primary_label, primaryLabel)
                     setTextViewText(R.id.widget_primary_value, primaryValue)
                     setTextViewText(R.id.widget_sub_info, subInfo)
                     setTextViewText(R.id.widget_status_badge, statusText)
                     setTextColor(R.id.widget_status_badge, statusColor)
+                    setTextViewText(R.id.widget_add_button, s.widgetAddButton)
                     setOnClickPendingIntent(R.id.widget_root, openAppPending)
                     setOnClickPendingIntent(R.id.widget_add_button, quickAddPending)
                 }

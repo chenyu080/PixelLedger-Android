@@ -67,6 +67,7 @@ fun MonthlyScreen(
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     var filterCategory by remember(selectedPeriod) { mutableStateOf<String?>(null) }
 
     val totalExpense = remember(transactions) {
@@ -112,13 +113,13 @@ fun MonthlyScreen(
                         IconButton(onClick = onPreviousMonth) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                                contentDescription = "上一账期"
+                                contentDescription = s.prevPeriod
                             )
                         }
 
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             val currentTag = if (isCurrentPeriod) {
-                                if (selectedPeriod.isCustomCycle) " · 本期" else " · 本月"
+                                s.currentPeriodSuffix(selectedPeriod.isCustomCycle)
                             } else {
                                 ""
                             }
@@ -129,7 +130,10 @@ fun MonthlyScreen(
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "${Formatters.formatPeriodRange(selectedPeriod)}（${selectedPeriod.totalDays}天）",
+                                text = s.periodDaysLabel(
+                                    Formatters.formatPeriodRange(selectedPeriod),
+                                    selectedPeriod.totalDays
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary
                             )
@@ -138,7 +142,7 @@ fun MonthlyScreen(
                         IconButton(onClick = onNextMonth) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                contentDescription = "下一账期"
+                                contentDescription = s.nextPeriod
                             )
                         }
                     }
@@ -169,11 +173,10 @@ fun MonthlyScreen(
                                 )
                                 Spacer(modifier = Modifier.width(5.dp))
                                 Text(
-                                    text = if (billingCycleConfig.isCustomCycle) {
-                                        "自定义账期：每月${billingCycleConfig.effectiveStartDay}日开始 · 切换"
-                                    } else {
-                                        "固定每月1日开始 · 切换"
-                                    },
+                                    text = s.cycleBadgeLabel(
+                                        billingCycleConfig.isCustomCycle,
+                                        billingCycleConfig.effectiveStartDay
+                                    ),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.brandAccent
@@ -184,7 +187,7 @@ fun MonthlyScreen(
                         if (!isCurrentPeriod) {
                             Spacer(modifier = Modifier.width(8.dp))
                             TextButton(onClick = onBackToCurrentMonth) {
-                                Text(if (selectedPeriod.isCustomCycle) "回到本期" else "回到本月")
+                                Text(s.backToCurrentPeriod(selectedPeriod.isCustomCycle))
                             }
                         }
                     }
@@ -194,7 +197,7 @@ fun MonthlyScreen(
 
         item {
             SummaryCard(
-                title = if (selectedPeriod.isCustomCycle) "本账期收支概览" else "月度收支概览",
+                title = s.periodOverview(selectedPeriod.isCustomCycle),
                 expenseCents = totalExpense,
                 incomeCents = totalIncome,
                 balanceCents = netBalance,
@@ -220,7 +223,7 @@ fun MonthlyScreen(
         // 账期消费趋势图（支持柱状图 / 折线图切换 + 点击查看每日详情）
         item {
             SpendingTrendChartCard(
-                title = if (selectedPeriod.isCustomCycle) "账期消费趋势图" else "本月消费趋势图",
+                title = s.periodTrendTitle(selectedPeriod.isCustomCycle),
                 startDate = selectedPeriod.startDate,
                 endDateInclusive = selectedPeriod.endDateInclusive,
                 transactions = transactions,
@@ -233,7 +236,7 @@ fun MonthlyScreen(
         // 本账期 / 本月各类消费总和统计
         item {
             CategoryTotalsCard(
-                title = if (selectedPeriod.isCustomCycle) "本账期各类消费总和" else "本月各类消费总和",
+                title = s.periodCategoryTotals(selectedPeriod.isCustomCycle),
                 expenseByCategory = expenseByCategory,
                 incomeByCategory = incomeByCategory,
                 selectedFilterCategory = filterCategory,
@@ -244,8 +247,8 @@ fun MonthlyScreen(
         if (transactions.isEmpty()) {
             item {
                 EmptyBillCard(
-                    message = "这个账期还没有账单记录",
-                    subMessage = "点击右下角「记一笔」开始记录吧"
+                    message = s.emptyMonthlyTitle,
+                    subMessage = s.emptyTapAddSub
                 )
             }
         } else {
@@ -259,16 +262,16 @@ fun MonthlyScreen(
                 ) {
                     Text(
                         text = if (filterCategory == null) {
-                            "按日账单明细"
+                            s.dailyDetailsListTitle
                         } else {
-                            "已筛选「$filterCategory」（${displayedTransactions.size} 笔）"
+                            s.filteredSummary(filterCategory!!, displayedTransactions.size)
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textSecondary
                     )
                     if (filterCategory != null) {
                         TextButton(onClick = { filterCategory = null }) {
-                            Text("显示全部")
+                            Text(s.showAll)
                         }
                     }
                 }
@@ -293,7 +296,7 @@ fun MonthlyScreen(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = "支 ${Formatters.formatCents(dayExpense)}  收 ${Formatters.formatCents(dayIncome)}",
+                                text = "${s.expenseShort} ${Formatters.formatCents(dayExpense)}  ${s.incomeShort} ${Formatters.formatCents(dayIncome)}",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.textSecondary
                             )

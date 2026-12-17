@@ -74,6 +74,7 @@ fun DailyScreen(
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     var showDatePicker by remember { mutableStateOf(false) }
     var filterCategory by remember(selectedDate) { mutableStateOf<String?>(null) }
 
@@ -118,7 +119,7 @@ fun DailyScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "有 $pendingRecurringCount 笔周期固定账单已到期，点击一键确认入账",
+                            text = s.pendingRecurringBanner(pendingRecurringCount),
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.warningText,
@@ -153,7 +154,7 @@ fun DailyScreen(
                     IconButton(onClick = onPreviousDay) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                            contentDescription = "前一天"
+                            contentDescription = s.prevDay
                         )
                     }
 
@@ -172,7 +173,7 @@ fun DailyScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = Formatters.formatDate(selectedDate) + if (isToday) " · 今天" else "",
+                            text = Formatters.formatDate(selectedDate) + if (isToday) s.todaySuffix else "",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -181,7 +182,7 @@ fun DailyScreen(
                     IconButton(onClick = onNextDay) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "后一天"
+                            contentDescription = s.nextDay
                         )
                     }
                 }
@@ -194,7 +195,7 @@ fun DailyScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         TextButton(onClick = onBackToToday) {
-                            Text("回到今天")
+                            Text(s.backToToday)
                         }
                     }
                 }
@@ -203,7 +204,7 @@ fun DailyScreen(
 
         item {
             SummaryCard(
-                title = "当日收支概览",
+                title = s.dailyOverview,
                 expenseCents = totalExpense,
                 incomeCents = totalIncome,
                 balanceCents = netBalance,
@@ -214,7 +215,7 @@ fun DailyScreen(
         if (transactions.isNotEmpty()) {
             item {
                 CategoryTotalsCard(
-                    title = "当日各类消费总和",
+                    title = s.dailyCategoryTotals,
                     expenseByCategory = expenseByCategory,
                     incomeByCategory = incomeByCategory,
                     selectedFilterCategory = filterCategory,
@@ -226,8 +227,8 @@ fun DailyScreen(
         if (transactions.isEmpty()) {
             item {
                 EmptyBillCard(
-                    message = "这一天还没有记账记录",
-                    subMessage = "点击右下角「记一笔」添加支出或收入"
+                    message = s.emptyDailyTitle,
+                    subMessage = s.emptyDailySub
                 )
             }
         } else {
@@ -241,16 +242,16 @@ fun DailyScreen(
                 ) {
                     Text(
                         text = if (filterCategory == null) {
-                            "账单明细（点击可编辑或删除）"
+                            s.dailyDetailsHint
                         } else {
-                            "已筛选「$filterCategory」（${displayedTransactions.size} 笔）"
+                            s.filteredSummary(filterCategory!!, displayedTransactions.size)
                         },
                         style = MaterialTheme.typography.labelLarge,
                         color = colors.textSecondary
                     )
                     if (filterCategory != null) {
                         TextButton(onClick = { filterCategory = null }) {
-                            Text("显示全部")
+                            Text(s.showAll)
                         }
                     }
                 }
@@ -283,12 +284,12 @@ fun DailyScreen(
                         showDatePicker = false
                     }
                 ) {
-                    Text("确定")
+                    Text(s.ok)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         ) {
@@ -306,6 +307,7 @@ fun SummaryCard(
     count: Int
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = colors.summaryCardBg)
@@ -330,7 +332,7 @@ fun SummaryCard(
                     color = Color.White.copy(alpha = 0.18f)
                 ) {
                     Text(
-                        text = "共 $count 笔",
+                        text = s.countLabel(count),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
@@ -341,7 +343,7 @@ fun SummaryCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             Text(
-                text = "结余",
+                text = s.balance,
                 style = MaterialTheme.typography.labelMedium,
                 color = Color.White.copy(alpha = 0.78f)
             )
@@ -360,7 +362,7 @@ fun SummaryCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "总支出",
+                        text = s.totalExpense,
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.78f)
                     )
@@ -374,7 +376,7 @@ fun SummaryCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "总收入",
+                        text = s.totalIncome,
                         style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.78f)
                     )
@@ -398,6 +400,8 @@ fun TransactionRowCard(
     onClick: () -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
+    val displayCategory = s.categoryDisplayName(transaction.category)
     val icon = Categories.iconFor(transaction.category, transaction.type)
     val badgeBg = if (transaction.isExpense) colors.expenseSoftBg else colors.incomeSoftBg
     val badgeTint = if (transaction.isExpense) colors.expense else colors.income
@@ -429,7 +433,7 @@ fun TransactionRowCard(
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = transaction.category,
+                    contentDescription = displayCategory,
                     tint = badgeTint,
                     modifier = Modifier.size(22.dp)
                 )
@@ -439,7 +443,7 @@ fun TransactionRowCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = transaction.category,
+                    text = displayCategory,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,

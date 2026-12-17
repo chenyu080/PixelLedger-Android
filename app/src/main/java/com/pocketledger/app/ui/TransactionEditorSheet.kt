@@ -86,6 +86,8 @@ fun TransactionEditorSheet(
     onDelete: ((TransactionEntity) -> Unit)? = null
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
+    val currency = LocalAppCurrency.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val zone = ZoneId.systemDefault()
 
@@ -100,14 +102,18 @@ fun TransactionEditorSheet(
     var type by remember(editingTransaction) {
         mutableStateOf(editingTransaction?.type ?: TransactionEntity.TYPE_EXPENSE)
     }
-    var amountText by remember(editingTransaction) {
+    var amountText by remember(editingTransaction, currency) {
         mutableStateOf(
             if (editingTransaction != null) {
-                String.format(
-                    Locale.US,
-                    "%.2f",
-                    editingTransaction.amountInCents / 100.0
-                )
+                if (currency.decimals == 0 && editingTransaction.amountInCents % 100L == 0L) {
+                    (editingTransaction.amountInCents / 100L).toString()
+                } else {
+                    String.format(
+                        Locale.US,
+                        "%.2f",
+                        editingTransaction.amountInCents / 100.0
+                    )
+                }
             } else {
                 ""
             }
@@ -172,7 +178,7 @@ fun TransactionEditorSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = if (editingTransaction == null) "记一笔" else "编辑账单",
+                    text = if (editingTransaction == null) s.addTransactionTitle else s.editTransactionTitle,
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold
                 )
@@ -180,7 +186,7 @@ fun TransactionEditorSheet(
                     IconButton(onClick = { showDeleteConfirm = true }) {
                         Icon(
                             imageVector = Icons.Filled.Delete,
-                            contentDescription = "删除账单",
+                            contentDescription = s.deleteTransactionDesc,
                             tint = colors.expense
                         )
                     }
@@ -202,7 +208,7 @@ fun TransactionEditorSheet(
                     },
                     label = {
                         Text(
-                            text = "支出",
+                            text = s.expense,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
@@ -224,7 +230,7 @@ fun TransactionEditorSheet(
                     },
                     label = {
                         Text(
-                            text = "收入",
+                            text = s.income,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
@@ -244,9 +250,9 @@ fun TransactionEditorSheet(
                     amountText = AmountExpressionEvaluator.sanitizeInput(raw)
                     errorMessage = null
                 },
-                label = { Text("金额（支持 15+8.5 算式计算）") },
-                prefix = { Text("¥ ", fontWeight = FontWeight.Bold) },
-                placeholder = { Text("0.00 或 12.5+6") },
+                label = { Text(s.amountLabel) },
+                prefix = { Text("${currency.symbol} ", fontWeight = FontWeight.Bold) },
+                placeholder = { Text(s.amountPlaceholder) },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                 modifier = Modifier.fillMaxWidth()
@@ -290,7 +296,11 @@ fun TransactionEditorSheet(
                         .clickable {
                             val res = AmountExpressionEvaluator.evaluateToCents(amountText)
                             if (res != null) {
-                                amountText = String.format(Locale.US, "%.2f", res / 100.0)
+                                amountText = if (currency.decimals == 0 && res % 100L == 0L) {
+                                    (res / 100L).toString()
+                                } else {
+                                    String.format(Locale.US, "%.2f", res / 100.0)
+                                }
                             }
                         }
                 ) {
@@ -338,9 +348,9 @@ fun TransactionEditorSheet(
                 ) {
                     Text(
                         text = if (evaluatedCents != null) {
-                            "算式结果：${Formatters.formatCents(evaluatedCents)}（可直接保存或点 = 结算）"
+                            s.exprPreviewResult(Formatters.formatCents(evaluatedCents))
                         } else {
-                            "算式输入中，请补全数字…"
+                            s.exprIncomplete
                         },
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
@@ -391,7 +401,7 @@ fun TransactionEditorSheet(
             }
 
             Text(
-                text = if (type == TransactionEntity.TYPE_EXPENSE) "支出原因" else "收入来源",
+                text = if (type == TransactionEntity.TYPE_EXPENSE) s.expenseCategoryLabel else s.incomeCategoryLabel,
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold
             )
@@ -415,7 +425,7 @@ fun TransactionEditorSheet(
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text(catName) },
+                        label = { Text(s.categoryDisplayName(catName)) },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = accentColor.copy(alpha = 0.18f),
                             selectedLabelColor = accentColor,
@@ -437,15 +447,15 @@ fun TransactionEditorSheet(
                             modifier = Modifier.size(16.dp)
                         )
                     },
-                    label = { Text("新增分类") }
+                    label = { Text(s.addCategoryChip) }
                 )
             }
 
             OutlinedTextField(
                 value = noteText,
                 onValueChange = { if (it.length <= 60) noteText = it },
-                label = { Text("备注（选填）") },
-                placeholder = { Text("补充说明，例如：食堂午饭、买教材") },
+                label = { Text(s.noteOptional) },
+                placeholder = { Text(s.notePlaceholder) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth()
             )
@@ -462,8 +472,8 @@ fun TransactionEditorSheet(
                 onClick = {
                     val cents = evaluatedCents
                     when {
-                        cents == null -> errorMessage = "请输入大于 0 的有效金额或完整算式"
-                        selectedCategory.isBlank() -> errorMessage = "请选择一个原因分类"
+                        cents == null -> errorMessage = s.invalidAmountError
+                        selectedCategory.isBlank() -> errorMessage = s.pickCategoryError
                         else -> {
                             val ts = LocalDateTime.of(pickedDate, pickedTime)
                                 .atZone(zone)
@@ -490,7 +500,7 @@ fun TransactionEditorSheet(
                     .height(50.dp)
             ) {
                 Text(
-                    text = if (editingTransaction == null) "保存账单" else "保存修改",
+                    text = if (editingTransaction == null) s.saveBill else s.saveChanges,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -503,7 +513,7 @@ fun TransactionEditorSheet(
             onDismissRequest = { showAddCategoryDialog = false },
             title = {
                 Text(
-                    text = if (type == TransactionEntity.TYPE_EXPENSE) "新增支出分类" else "新增收入分类",
+                    text = if (type == TransactionEntity.TYPE_EXPENSE) s.newExpenseCatTitle else s.newIncomeCatTitle,
                     fontWeight = FontWeight.Bold
                 )
             },
@@ -511,8 +521,8 @@ fun TransactionEditorSheet(
                 OutlinedTextField(
                     value = quickCatInput,
                     onValueChange = { if (it.length <= 16) quickCatInput = it },
-                    label = { Text("分类名称") },
-                    placeholder = { Text("例如：咖啡、宠物、房租") },
+                    label = { Text(s.categoryNameLabel) },
+                    placeholder = { Text(s.categoryNamePlaceholder) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -528,12 +538,12 @@ fun TransactionEditorSheet(
                         }
                     }
                 ) {
-                    Text("添加并选中")
+                    Text(s.addAndSelect)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showAddCategoryDialog = false }) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         )
@@ -555,12 +565,12 @@ fun TransactionEditorSheet(
                         showDatePicker = false
                     }
                 ) {
-                    Text("确定")
+                    Text(s.ok)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         ) {
@@ -576,7 +586,7 @@ fun TransactionEditorSheet(
         )
         AlertDialog(
             onDismissRequest = { showTimePicker = false },
-            title = { Text("选择记录时间") },
+            title = { Text(s.pickTimeTitle) },
             text = { TimePicker(state = timeState) },
             confirmButton = {
                 TextButton(
@@ -585,12 +595,12 @@ fun TransactionEditorSheet(
                         showTimePicker = false
                     }
                 ) {
-                    Text("确定")
+                    Text(s.ok)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showTimePicker = false }) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         )
@@ -599,9 +609,9 @@ fun TransactionEditorSheet(
     if (showDeleteConfirm && editingTransaction != null && onDelete != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = { Text("删除这笔账单？") },
+            title = { Text(s.deleteBillConfirmTitle) },
             text = {
-                Text("删除后将无法恢复：${editingTransaction.category} ${Formatters.formatCents(editingTransaction.amountInCents)}")
+                Text(s.deleteBillConfirmMsg(editingTransaction.category, Formatters.formatCents(editingTransaction.amountInCents)))
             },
             confirmButton = {
                 TextButton(
@@ -610,12 +620,12 @@ fun TransactionEditorSheet(
                         onDelete(editingTransaction)
                     }
                 ) {
-                    Text("删除", color = colors.expense)
+                    Text(s.delete, color = colors.expense)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         )

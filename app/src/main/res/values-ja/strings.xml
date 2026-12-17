@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">PixelLedger</string>
+    <string name="widget_name">PixelLedger · 予算とクイック記帳</string>
+    <string name="widget_description">今期の1日あたり残り目安を確認し、ワンタップで素早く記帳できます</string>
+    <string name="widget_preview_title">PixelLedger · 今月</string>
+    <string name="widget_preview_label">1日あたり残り目安</string>
+    <string name="widget_preview_value">¥0</string>
+    <string name="widget_preview_add">+ 記帳</string>
+    <string name="widget_preview_sub">支出 ¥0 · 平均 ¥0/日</string>
+    <string name="widget_preview_status">順調</string>
+</resources>

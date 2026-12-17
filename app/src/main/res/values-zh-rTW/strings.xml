@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">像素記帳</string>
+    <string name="widget_name">像素記帳 · 預算與快捷記帳</string>
+    <string name="widget_description">即時顯示本帳期剩餘日均可用額度，一鍵快速記一筆</string>
+    <string name="widget_preview_title">像素記帳 · 本月</string>
+    <string name="widget_preview_label">剩餘日均可用</string>
+    <string name="widget_preview_value">¥0.00</string>
+    <string name="widget_preview_add">+ 記一筆</string>
+    <string name="widget_preview_sub">已支出 ¥0.00 · 日均 ¥0.00</string>
+    <string name="widget_preview_status">預算正常</string>
+</resources>

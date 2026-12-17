@@ -8,14 +8,20 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.pocketledger.app.data.ThemeMode
+import com.pocketledger.app.ui.AppStrings
+import com.pocketledger.app.ui.Formatters
 import com.pocketledger.app.ui.LedgerApp
 import com.pocketledger.app.ui.LedgerViewModel
+import com.pocketledger.app.ui.LocalAppCurrency
+import com.pocketledger.app.ui.LocalAppStrings
 import com.pocketledger.app.ui.theme.PocketLedgerTheme
 
 class MainActivity : ComponentActivity() {
@@ -30,6 +36,13 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: LedgerViewModel = viewModel()
             val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+            val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+            val appCurrency by viewModel.appCurrency.collectAsStateWithLifecycle()
+            val resolvedLanguage = remember(appLanguage) { appLanguage.resolve() }
+            val appStrings = remember(resolvedLanguage) { AppStrings(resolvedLanguage) }
+
+            Formatters.apply(resolvedLanguage, appCurrency)
+
             val systemDark = isSystemInDarkTheme()
             val isDark = when (themeMode) {
                 ThemeMode.SYSTEM -> systemDark
@@ -51,11 +64,16 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            PocketLedgerTheme(darkTheme = isDark) {
-                LedgerApp(
-                    viewModel = viewModel,
-                    quickAddSignal = quickAddSignal.intValue
-                )
+            CompositionLocalProvider(
+                LocalAppStrings provides appStrings,
+                LocalAppCurrency provides appCurrency
+            ) {
+                PocketLedgerTheme(darkTheme = isDark) {
+                    LedgerApp(
+                        viewModel = viewModel,
+                        quickAddSignal = quickAddSignal.intValue
+                    )
+                }
             }
         }
     }

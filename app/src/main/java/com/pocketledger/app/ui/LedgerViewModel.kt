@@ -4,7 +4,9 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.pocketledger.app.data.AppCurrency
 import com.pocketledger.app.data.AppDatabase
+import com.pocketledger.app.data.AppLanguage
 import com.pocketledger.app.data.BillingCycleConfig
 import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetAlertLevel
@@ -15,6 +17,7 @@ import com.pocketledger.app.data.CategoryBudgetStatus
 import com.pocketledger.app.data.CategoryPreferences
 import com.pocketledger.app.data.CategoryTotal
 import com.pocketledger.app.data.DueRecurringOccurrence
+import com.pocketledger.app.data.LocalizationPreferences
 import com.pocketledger.app.data.RecurringBill
 import com.pocketledger.app.data.RecurringBillPreferences
 import com.pocketledger.app.data.RecurringSchedule
@@ -53,6 +56,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val budgetPrefs = BudgetPreferences(application)
     private val categoryPrefs = CategoryPreferences(application)
     private val themePrefs = ThemePreferences(application)
+    private val localizationPrefs = LocalizationPreferences(application)
     private val recurringPrefs = RecurringBillPreferences(application)
 
     private val _recurringBills = MutableStateFlow(recurringPrefs.getAll())
@@ -62,8 +66,8 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     val pendingRecurringConfirmations: StateFlow<List<DueRecurringOccurrence>> =
         _pendingRecurringConfirmations.asStateFlow()
 
-    private val _autoPostNotice = MutableStateFlow<String?>(null)
-    val autoPostNotice: StateFlow<String?> = _autoPostNotice.asStateFlow()
+    private val _autoPostNotice = MutableStateFlow<Int?>(null)
+    val autoPostNotice: StateFlow<Int?> = _autoPostNotice.asStateFlow()
 
     private val _billingCycleConfig = MutableStateFlow(budgetPrefs.getBillingCycleConfig())
     val billingCycleConfig: StateFlow<BillingCycleConfig> = _billingCycleConfig.asStateFlow()
@@ -95,10 +99,17 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val _themeMode = MutableStateFlow(themePrefs.getThemeMode())
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
+    private val _appLanguage = MutableStateFlow(localizationPrefs.getLanguage())
+    val appLanguage: StateFlow<AppLanguage> = _appLanguage.asStateFlow()
+
+    private val _appCurrency = MutableStateFlow(localizationPrefs.getCurrency())
+    val appCurrency: StateFlow<AppCurrency> = _appCurrency.asStateFlow()
+
     private val _pendingBudgetAlert = MutableStateFlow<BudgetAlertPayload?>(null)
     val pendingBudgetAlert: StateFlow<BudgetAlertPayload?> = _pendingBudgetAlert.asStateFlow()
 
     init {
+        Formatters.apply(_appLanguage.value.resolve(), _appCurrency.value)
         processDueRecurringBills()
     }
 
@@ -328,7 +339,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 LedgerWidgetProvider.refreshAll(appContext)
             }
             if (autoPostedCount > 0) {
-                _autoPostNotice.value = "已自动入账 $autoPostedCount 笔周期固定账单"
+                _autoPostNotice.value = autoPostedCount
             }
             _pendingRecurringConfirmations.value = pendingManual
         }
@@ -491,6 +502,22 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
         _themeMode.value = mode
     }
 
+    // ---- 语言与货币设置 ----
+
+    fun setAppLanguage(language: AppLanguage) {
+        localizationPrefs.setLanguage(language)
+        _appLanguage.value = language
+        Formatters.apply(language.resolve(), _appCurrency.value)
+        LedgerWidgetProvider.refreshAll(appContext)
+    }
+
+    fun setAppCurrency(currency: AppCurrency) {
+        localizationPrefs.setCurrency(currency)
+        _appCurrency.value = currency
+        Formatters.apply(_appLanguage.value.resolve(), currency)
+        LedgerWidgetProvider.refreshAll(appContext)
+    }
+
     // ---- 自定义分类管理 ----
 
     fun addCategory(type: String, name: String): Boolean {
@@ -604,6 +631,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                 budgetPrefs = budgetPrefs,
                 categoryPrefs = categoryPrefs,
                 themePrefs = themePrefs,
+                localizationPrefs = localizationPrefs,
                 recurringPrefs = recurringPrefs
             )
         }
@@ -619,11 +647,15 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
                     budgetPrefs = budgetPrefs,
                     categoryPrefs = categoryPrefs,
                     themePrefs = themePrefs,
+                    localizationPrefs = localizationPrefs,
                     recurringPrefs = recurringPrefs,
                     replaceExisting = replaceExisting
                 )
                 refreshCategoryState()
                 _themeMode.value = themePrefs.getThemeMode()
+                _appLanguage.value = localizationPrefs.getLanguage()
+                _appCurrency.value = localizationPrefs.getCurrency()
+                Formatters.apply(_appLanguage.value.resolve(), _appCurrency.value)
                 _recurringBills.value = recurringPrefs.getAll()
                 val updatedCycle = budgetPrefs.getBillingCycleConfig()
                 _billingCycleConfig.value = updatedCycle

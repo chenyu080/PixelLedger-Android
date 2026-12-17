@@ -73,6 +73,7 @@ fun LedgerApp(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
 
     // 0 = 日账单, 1 = 周账单, 2 = 月/账期, 3 = 搜索, 4 = 设置
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -127,12 +128,14 @@ fun LedgerApp(
     val expenseCategories by viewModel.expenseCategories.collectAsStateWithLifecycle()
     val incomeCategories by viewModel.incomeCategories.collectAsStateWithLifecycle()
     val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
+    val appCurrency by viewModel.appCurrency.collectAsStateWithLifecycle()
     val pendingBudgetAlert by viewModel.pendingBudgetAlert.collectAsStateWithLifecycle()
 
     LaunchedEffect(autoPostNotice) {
-        val msg = autoPostNotice
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
+        val count = autoPostNotice
+        if (count != null && count > 0) {
+            snackbarHostState.showSnackbar(s.recurringAutoPostedNotice(count))
             viewModel.consumeAutoPostNotice()
         }
     }
@@ -153,10 +156,11 @@ fun LedgerApp(
                 val result = withContext(Dispatchers.IO) {
                     runCatching { PdfBillExporter.exportToUri(context, uri, report) }
                 }
+                val latestS = AppStrings(Formatters.currentLanguage)
                 if (result.isSuccess) {
-                    snackbarHostState.showSnackbar("PDF 账单已保存：${report.suggestedFileName}")
+                    snackbarHostState.showSnackbar(latestS.pdfSaved(report.suggestedFileName))
                 } else {
-                    snackbarHostState.showSnackbar("导出失败：${result.exceptionOrNull()?.localizedMessage ?: "未知错误"}")
+                    snackbarHostState.showSnackbar(latestS.exportFailed(result.exceptionOrNull()?.localizedMessage))
                 }
             }
         }
@@ -168,10 +172,11 @@ fun LedgerApp(
         if (uri != null) {
             scope.launch {
                 val result = viewModel.exportJsonBackup(uri)
+                val latestS = AppStrings(Formatters.currentLanguage)
                 if (result.isSuccess) {
-                    snackbarHostState.showSnackbar("备份成功，共导出 ${result.getOrDefault(0)} 笔账单与全部设置")
+                    snackbarHostState.showSnackbar(latestS.jsonBackupSuccess(result.getOrDefault(0)))
                 } else {
-                    snackbarHostState.showSnackbar("备份失败：${result.exceptionOrNull()?.localizedMessage ?: "未知错误"}")
+                    snackbarHostState.showSnackbar(latestS.jsonBackupFailed(result.exceptionOrNull()?.localizedMessage))
                 }
             }
         }
@@ -183,12 +188,17 @@ fun LedgerApp(
         if (uri != null) {
             scope.launch {
                 val result = viewModel.importJsonBackup(uri, replaceExisting = restoreReplaceMode)
+                val latestS = AppStrings(Formatters.currentLanguage)
                 result.onSuccess { r ->
-                    val modeLabel = if (restoreReplaceMode) "覆盖恢复完成" else "合并导入完成"
-                    val skipText = if (r.skippedDuplicates > 0) "，跳过重复 ${r.skippedDuplicates} 笔" else ""
-                    snackbarHostState.showSnackbar("$modeLabel：导入 ${r.importedTransactions} 笔$skipText")
+                    snackbarHostState.showSnackbar(
+                        latestS.restoreSuccess(
+                            replace = restoreReplaceMode,
+                            imported = r.importedTransactions,
+                            skipped = r.skippedDuplicates
+                        )
+                    )
                 }.onFailure { err ->
-                    snackbarHostState.showSnackbar("恢复失败：${err.localizedMessage ?: "文件格式不正确"}")
+                    snackbarHostState.showSnackbar(latestS.restoreFailed(err.localizedMessage))
                 }
             }
         }
@@ -200,10 +210,11 @@ fun LedgerApp(
         if (uri != null) {
             scope.launch {
                 val result = viewModel.exportCsv(uri)
+                val latestS = AppStrings(Formatters.currentLanguage)
                 if (result.isSuccess) {
-                    snackbarHostState.showSnackbar("CSV 导出成功，共 ${result.getOrDefault(0)} 笔账单")
+                    snackbarHostState.showSnackbar(latestS.csvExportSuccess(result.getOrDefault(0)))
                 } else {
-                    snackbarHostState.showSnackbar("导出失败：${result.exceptionOrNull()?.localizedMessage ?: "未知错误"}")
+                    snackbarHostState.showSnackbar(latestS.exportFailed(result.exceptionOrNull()?.localizedMessage))
                 }
             }
         }
@@ -238,11 +249,11 @@ fun LedgerApp(
     }
 
     val topTitle = when (selectedTab) {
-        0 -> "日账单"
-        1 -> "周账单"
-        2 -> if (billingCycleConfig.isCustomCycle) "账期账单" else "月账单"
-        3 -> "账单搜索"
-        else -> "设置与备份"
+        0 -> s.topTitleDaily
+        1 -> s.topTitleWeekly
+        2 -> if (billingCycleConfig.isCustomCycle) s.topTitleCycle else s.topTitleMonthly
+        3 -> s.topTitleSearch
+        else -> s.topTitleSettings
     }
 
     Scaffold(
@@ -266,7 +277,7 @@ fun LedgerApp(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.PictureAsPdf,
-                                contentDescription = "导出 PDF 账单",
+                                contentDescription = s.exportPdfDesc,
                                 tint = colors.brandAccent
                             )
                         }
@@ -287,7 +298,7 @@ fun LedgerApp(
                     containerColor = colors.summaryCardBg,
                     contentColor = Color.White,
                     icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("记一笔", fontWeight = FontWeight.SemiBold) }
+                    text = { Text(s.quickAddFab, fontWeight = FontWeight.SemiBold) }
                 )
             }
         },
@@ -296,22 +307,22 @@ fun LedgerApp(
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Filled.Today, contentDescription = "日账单") },
-                    label = { Text("日账单", maxLines = 1, softWrap = false) }
+                    icon = { Icon(Icons.Filled.Today, contentDescription = s.tabDaily) },
+                    label = { Text(s.tabDaily, maxLines = 1, softWrap = false) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Filled.DateRange, contentDescription = "周账单") },
-                    label = { Text("周账单", maxLines = 1, softWrap = false) }
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = s.tabWeekly) },
+                    label = { Text(s.tabWeekly, maxLines = 1, softWrap = false) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
-                    icon = { Icon(Icons.Filled.BarChart, contentDescription = "月账单") },
+                    icon = { Icon(Icons.Filled.BarChart, contentDescription = s.tabMonthly) },
                     label = {
                         Text(
-                            text = if (billingCycleConfig.isCustomCycle) "账期" else "月账单",
+                            text = if (billingCycleConfig.isCustomCycle) s.tabCycle else s.tabMonthly,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -320,14 +331,14 @@ fun LedgerApp(
                 NavigationBarItem(
                     selected = selectedTab == 3,
                     onClick = { selectedTab = 3 },
-                    icon = { Icon(Icons.Filled.Search, contentDescription = "搜索") },
-                    label = { Text("搜索", maxLines = 1, softWrap = false) }
+                    icon = { Icon(Icons.Filled.Search, contentDescription = s.tabSearch) },
+                    label = { Text(s.tabSearch, maxLines = 1, softWrap = false) }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 4,
                     onClick = { selectedTab = 4 },
-                    icon = { Icon(Icons.Filled.Settings, contentDescription = "设置") },
-                    label = { Text("设置", maxLines = 1, softWrap = false) }
+                    icon = { Icon(Icons.Filled.Settings, contentDescription = s.tabSettings) },
+                    label = { Text(s.tabSettings, maxLines = 1, softWrap = false) }
                 )
             }
         }
@@ -407,12 +418,16 @@ fun LedgerApp(
 
                 else -> SettingsScreen(
                     themeMode = themeMode,
+                    appLanguage = appLanguage,
+                    appCurrency = appCurrency,
                     billingCycleConfig = billingCycleConfig,
                     recurringBills = recurringBills,
                     expenseCategories = expenseCategories,
                     incomeCategories = incomeCategories,
                     totalTransactionCount = allTransactions.size,
                     onThemeModeChange = { viewModel.setThemeMode(it) },
+                    onSelectLanguage = { viewModel.setAppLanguage(it) },
+                    onSelectCurrency = { viewModel.setAppCurrency(it) },
                     onBillingCycleClick = { showBillingCycleDialog = true },
                     onRecurringBillsClick = { showRecurringDialog = true },
                     onAddCategory = { type, name -> viewModel.addCategory(type, name) },
@@ -448,15 +463,15 @@ fun LedgerApp(
             onDismiss = { showRecurringDialog = false },
             onUpsert = { bill ->
                 viewModel.upsertRecurringBill(bill)
-                scope.launch { snackbarHostState.showSnackbar("已保存周期账单「${bill.title}」") }
+                scope.launch { snackbarHostState.showSnackbar(s.recurringSaved(bill.title)) }
             },
             onDelete = { id ->
                 viewModel.deleteRecurringBill(id)
-                scope.launch { snackbarHostState.showSnackbar("已删除周期账单") }
+                scope.launch { snackbarHostState.showSnackbar(s.recurringDeleted) }
             },
             onPostNow = { bill ->
                 viewModel.postRecurringBillNow(bill)
-                scope.launch { snackbarHostState.showSnackbar("已立即入账：${bill.title}") }
+                scope.launch { snackbarHostState.showSnackbar(s.recurringPostedNow(bill.title)) }
             }
         )
     }
@@ -466,17 +481,17 @@ fun LedgerApp(
             dueList = pendingRecurring,
             onConfirmOne = { occ ->
                 viewModel.confirmRecurringOccurrence(occ)
-                scope.launch { snackbarHostState.showSnackbar("已入账：${occ.bill.title}") }
+                scope.launch { snackbarHostState.showSnackbar(s.recurringConfirmedOne(occ.bill.title)) }
             },
             onSkipOne = { occ ->
                 viewModel.skipRecurringOccurrence(occ)
-                scope.launch { snackbarHostState.showSnackbar("已跳过本期：${occ.bill.title}") }
+                scope.launch { snackbarHostState.showSnackbar(s.recurringSkippedOne(occ.bill.title)) }
             },
             onConfirmAll = {
                 val count = pendingRecurring.size
                 viewModel.confirmAllPendingRecurring()
                 showDueConfirmDialog = false
-                scope.launch { snackbarHostState.showSnackbar("已一键入账 $count 笔周期账单") }
+                scope.launch { snackbarHostState.showSnackbar(s.recurringConfirmedAll(count)) }
             },
             onDismiss = { showDueConfirmDialog = false }
         )
@@ -491,9 +506,9 @@ fun LedgerApp(
                 showBillingCycleDialog = false
                 scope.launch {
                     val tip = if (isCustom) {
-                        "已切换为自定义账期（每月${startDay}日开始）"
+                        s.switchedCustomCycle(startDay)
                     } else {
-                        "已切换为自然月模式（每月1日开始）"
+                        s.switchedNaturalMonth
                     }
                     snackbarHostState.showSnackbar(tip)
                 }
@@ -537,12 +552,12 @@ fun LedgerApp(
                     applyAsDefault = applyDefault
                 )
                 showBudgetDialog = false
-                scope.launch { snackbarHostState.showSnackbar("账期总预算已更新") }
+                scope.launch { snackbarHostState.showSnackbar(s.budgetUpdated) }
             },
             onClear = { clearDefault ->
                 viewModel.clearMonthlyBudget(selectedMonth, clearDefault)
                 showBudgetDialog = false
-                scope.launch { snackbarHostState.showSnackbar("已关闭账期总预算") }
+                scope.launch { snackbarHostState.showSnackbar(s.budgetDisabled) }
             }
         )
     }
@@ -559,13 +574,13 @@ fun LedgerApp(
                 viewModel.saveCategoryBudget(category, cents)
                 showCategoryBudgetDialog = false
                 editingCategoryBudget = null
-                scope.launch { snackbarHostState.showSnackbar("已更新「$category」每期限额") }
+                scope.launch { snackbarHostState.showSnackbar(s.catBudgetUpdated(category)) }
             },
             onRemove = { category ->
                 viewModel.removeCategoryBudget(category)
                 showCategoryBudgetDialog = false
                 editingCategoryBudget = null
-                scope.launch { snackbarHostState.showSnackbar("已删除「$category」每期限额") }
+                scope.launch { snackbarHostState.showSnackbar(s.catBudgetRemoved(category)) }
             }
         )
     }
@@ -592,14 +607,14 @@ fun LedgerApp(
                 },
                 title = {
                     Text(
-                        text = "导出 PDF 账单",
+                        text = s.exportPdfDialogTitle,
                         fontWeight = FontWeight.Bold
                     )
                 },
                 text = {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(
-                            text = "账期：${report.periodLabel}（共 ${report.transactions.size} 笔记录）",
+                            text = s.exportPdfDialogSummary(report.periodLabel, report.transactions.size),
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
@@ -616,7 +631,7 @@ fun LedgerApp(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("保存到手机本地")
+                            Text(s.saveToPhone)
                         }
                         OutlinedButton(
                             onClick = {
@@ -627,6 +642,7 @@ fun LedgerApp(
                                             PdfBillExporter.exportToShareUri(context, report)
                                         }
                                     }
+                                    val latestS = AppStrings(Formatters.currentLanguage)
                                     uriResult.onSuccess { fileUri ->
                                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                                             type = "application/pdf"
@@ -635,11 +651,11 @@ fun LedgerApp(
                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                         }
                                         context.startActivity(
-                                            Intent.createChooser(shareIntent, "分享 PDF 账单")
+                                            Intent.createChooser(shareIntent, latestS.shareChooserTitle)
                                         )
                                     }.onFailure { err ->
                                         snackbarHostState.showSnackbar(
-                                            "分享失败：${err.localizedMessage ?: "未知错误"}"
+                                            latestS.shareFailed(err.localizedMessage)
                                         )
                                     }
                                 }
@@ -653,14 +669,14 @@ fun LedgerApp(
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("直接分享 / 发送到微信等")
+                            Text(s.sharePdf)
                         }
                     }
                 },
                 confirmButton = {},
                 dismissButton = {
                     TextButton(onClick = { showExportDialog = false }) {
-                        Text("取消")
+                        Text(s.cancel)
                     }
                 }
             )

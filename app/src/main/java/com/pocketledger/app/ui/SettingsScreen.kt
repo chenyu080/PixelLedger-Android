@@ -10,18 +10,24 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.EventRepeat
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Restore
@@ -52,6 +58,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pocketledger.app.data.AppCurrency
+import com.pocketledger.app.data.AppLanguage
 import com.pocketledger.app.data.BillingCycleConfig
 import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.RecurringBill
@@ -64,12 +72,16 @@ import java.time.LocalDate
 @Composable
 fun SettingsScreen(
     themeMode: ThemeMode,
+    appLanguage: AppLanguage,
+    appCurrency: AppCurrency,
     billingCycleConfig: BillingCycleConfig,
     recurringBills: List<RecurringBill>,
     expenseCategories: List<String>,
     incomeCategories: List<String>,
     totalTransactionCount: Int,
     onThemeModeChange: (ThemeMode) -> Unit,
+    onSelectLanguage: (AppLanguage) -> Unit,
+    onSelectCurrency: (AppCurrency) -> Unit,
     onBillingCycleClick: () -> Unit,
     onRecurringBillsClick: () -> Unit,
     onAddCategory: (type: String, name: String) -> Boolean,
@@ -82,11 +94,13 @@ fun SettingsScreen(
     onShowMessage: (String) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
 
     var managingExpense by remember { mutableStateOf(true) }
     var newCategoryName by remember { mutableStateOf("") }
     var showRestoreModeDialog by remember { mutableStateOf(false) }
     var showResetCatConfirm by remember { mutableStateOf(false) }
+    var showCurrencyDialog by remember { mutableStateOf(false) }
 
     val activeType = if (managingExpense) TransactionEntity.TYPE_EXPENSE else TransactionEntity.TYPE_INCOME
     val activeList = if (managingExpense) expenseCategories else incomeCategories
@@ -106,6 +120,112 @@ fun SettingsScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 0. 语言与货币
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Filled.Language,
+                            contentDescription = null,
+                            tint = colors.brandAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = s.langAndCurrencyTitle,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    Text(
+                        text = s.appLanguageLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.textSecondary
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AppLanguage.entries.forEach { option ->
+                            FilterChip(
+                                selected = appLanguage == option,
+                                onClick = { onSelectLanguage(option) },
+                                label = { Text(s.languageOptionLabel(option)) }
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showCurrencyDialog = true }
+                            .padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.AttachMoney,
+                                contentDescription = null,
+                                tint = colors.brandAccent,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column {
+                                Text(
+                                    text = s.currencyUnitLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.textSecondary
+                                )
+                                Text(
+                                    text = "${appCurrency.symbol}  ${appCurrency.code} · ${appCurrency.displayName(s.lang)}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = colors.brandAccent.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Tune,
+                                    contentDescription = null,
+                                    tint = colors.brandAccent,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = s.switchMode,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.brandAccent
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // 1. 周期性固定账单
         item {
             Card(
@@ -135,7 +255,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "周期性固定账单",
+                                text = s.recurringTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -157,7 +277,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "管理 (${recurringBills.size})",
+                                    text = "${s.manageShort} (${recurringBills.size})",
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.brandAccent
@@ -168,10 +288,10 @@ fun SettingsScreen(
 
                     Text(
                         text = if (activeRecurringCount == 0) {
-                            "尚未启用周期账单，可设置房租、话费、会员订阅或每月固定生活费。"
+                            s.recurringSummaryEmpty
                         } else {
                             val nextStr = nextRecurringDate?.let { Formatters.formatDate(it) } ?: "-"
-                            "已启用 $activeRecurringCount 项周期规则 · 最近到期：$nextStr"
+                            s.recurringSummaryEnabled(activeRecurringCount, nextStr)
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
@@ -209,7 +329,7 @@ fun SettingsScreen(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "账期计算模式",
+                                text = s.billingCycleModeTitle,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold
                             )
@@ -231,7 +351,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "切换模式",
+                                    text = s.switchMode,
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.SemiBold,
                                     color = colors.brandAccent
@@ -241,17 +361,19 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = if (billingCycleConfig.isCustomCycle) {
-                            "当前模式：自定义账期（每月 ${billingCycleConfig.effectiveStartDay} 日开始）"
-                        } else {
-                            "当前模式：自然月（固定每月 1 日开始）"
-                        },
+                        text = s.currentModeSummary(
+                            billingCycleConfig.isCustomCycle,
+                            billingCycleConfig.effectiveStartDay
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium
                     )
 
                     Text(
-                        text = "本账期范围：${Formatters.formatPeriodRange(currentPeriod)}（共 ${currentPeriod.totalDays} 天）",
+                        text = s.periodRangeSummary(
+                            Formatters.formatPeriodRange(currentPeriod),
+                            currentPeriod.totalDays
+                        ),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -272,7 +394,7 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "外观与深色模式",
+                        text = s.appearanceTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -297,7 +419,7 @@ fun SettingsScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
-                                label = { Text(mode.label) },
+                                label = { Text(s.themeModeLabel(mode)) },
                                 modifier = Modifier.weight(1f)
                             )
                         }
@@ -324,7 +446,7 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "消费与收入分类管理",
+                            text = s.categoryManagerTitle,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -335,7 +457,7 @@ fun SettingsScreen(
                                 modifier = Modifier.size(16.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("恢复默认")
+                            Text(s.resetDefault)
                         }
                     }
 
@@ -343,12 +465,12 @@ fun SettingsScreen(
                         FilterChip(
                             selected = managingExpense,
                             onClick = { managingExpense = true },
-                            label = { Text("支出分类 (${expenseCategories.size})") }
+                            label = { Text(s.expenseCategoryChip(expenseCategories.size)) }
                         )
                         FilterChip(
                             selected = !managingExpense,
                             onClick = { managingExpense = false },
-                            label = { Text("收入分类 (${incomeCategories.size})") }
+                            label = { Text(s.incomeCategoryChip(incomeCategories.size)) }
                         )
                     }
 
@@ -360,7 +482,7 @@ fun SettingsScreen(
                         OutlinedTextField(
                             value = newCategoryName,
                             onValueChange = { if (it.length <= 16) newCategoryName = it },
-                            placeholder = { Text(if (managingExpense) "添加新支出分类，如：咖啡、宠物" else "添加新收入分类，如：奖金") },
+                            placeholder = { Text(if (managingExpense) s.addExpenseCatPlaceholder else s.addIncomeCatPlaceholder) },
                             singleLine = true,
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
@@ -369,14 +491,14 @@ fun SettingsScreen(
                             onClick = {
                                 val trimmed = newCategoryName.trim()
                                 if (trimmed.isEmpty()) {
-                                    onShowMessage("请先输入分类名称")
+                                    onShowMessage(s.enterCatNameFirst)
                                 } else {
                                     val added = onAddCategory(activeType, trimmed)
                                     if (added) {
                                         newCategoryName = ""
-                                        onShowMessage("已添加分类「$trimmed」")
+                                        onShowMessage(s.catAddedNotice(trimmed))
                                     } else {
-                                        onShowMessage("该分类已存在")
+                                        onShowMessage(s.catExistsNotice)
                                     }
                                 }
                             },
@@ -384,16 +506,16 @@ fun SettingsScreen(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.Add,
-                                contentDescription = "添加",
+                                contentDescription = s.add,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("添加")
+                            Text(s.add)
                         }
                     }
 
                     Text(
-                        text = "点击分类右侧 × 可移除（至少保留 1 个，不影响已记历史账单）",
+                        text = s.catRemoveTip,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary
                     )
@@ -413,19 +535,19 @@ fun SettingsScreen(
                                         modifier = Modifier.size(16.dp)
                                     )
                                 },
-                                label = { Text(cat) },
+                                label = { Text(s.categoryDisplayName(cat)) },
                                 trailingIcon = {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
-                                        contentDescription = "删除 $cat",
+                                        contentDescription = "${s.delete} ${s.categoryDisplayName(cat)}",
                                         modifier = Modifier
                                             .size(16.dp)
                                             .clickable {
                                                 if (activeList.size <= 1) {
-                                                    onShowMessage("至少需要保留 1 个分类")
+                                                    onShowMessage(s.keepOneCatNotice)
                                                 } else {
                                                     val ok = onRemoveCategory(activeType, cat)
-                                                    if (ok) onShowMessage("已移除分类「$cat」")
+                                                    if (ok) onShowMessage(s.catRemovedNotice(cat))
                                                 }
                                             }
                                     )
@@ -450,12 +572,12 @@ fun SettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "数据备份与恢复",
+                        text = s.backupSectionTitle,
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        text = "当前本地共保存 $totalTransactionCount 笔账单。JSON 备份包含全部账单、周期账单、账期模式、自定义分类与预算设置。",
+                        text = s.backupSectionSubtitle(totalTransactionCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary
                     )
@@ -471,7 +593,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("导出完整备份（JSON）")
+                        Text(s.exportJsonButton)
                     }
 
                     OutlinedButton(
@@ -485,7 +607,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("从 JSON 备份恢复数据")
+                        Text(s.restoreJsonButton)
                     }
 
                     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceVariant)
@@ -501,7 +623,7 @@ fun SettingsScreen(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("导出全部账单为 CSV（Excel 表格）")
+                        Text(s.exportCsvButton)
                     }
                 }
             }
@@ -528,12 +650,12 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            text = "安卓桌面小组件已就绪",
+                            text = s.widgetTipTitle,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold
                         )
                         Text(
-                            text = "长按手机主屏幕空白处 → 点击「微件 / 小组件」→ 找到「像素记账」，即可在桌面实时查看本账期剩余日均可用额度，并点击「+ 记一笔」秒速记账。",
+                            text = s.widgetTipDesc,
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary
                         )
@@ -543,18 +665,87 @@ fun SettingsScreen(
         }
     }
 
+    if (showCurrencyDialog) {
+        AlertDialog(
+            onDismissRequest = { showCurrencyDialog = false },
+            title = { Text(s.chooseCurrencyTitle, fontWeight = FontWeight.Bold) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AppCurrency.entries.forEach { curr ->
+                        val isSelected = curr == appCurrency
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = if (isSelected) {
+                                colors.brandAccent.copy(alpha = 0.14f)
+                            } else {
+                                colors.metricTileBg
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    onSelectCurrency(curr)
+                                    showCurrencyDialog = false
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${curr.symbol}  ${curr.code}",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) colors.brandAccent else MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = curr.displayName(s.lang),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = colors.textSecondary
+                                    )
+                                }
+                                if (isSelected) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Check,
+                                        contentDescription = null,
+                                        tint = colors.brandAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCurrencyDialog = false }) {
+                    Text(s.close)
+                }
+            }
+        )
+    }
+
     if (showRestoreModeDialog) {
         AlertDialog(
             onDismissRequest = { showRestoreModeDialog = false },
-            title = { Text("选择数据恢复方式", fontWeight = FontWeight.Bold) },
+            title = { Text(s.chooseRestoreModeTitle, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "• 合并导入：保留手机上现有账单，追加备份中的新记录（自动跳过重复项）。",
+                        text = s.restoreMergeDesc,
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = "• 覆盖恢复：清空当前所有账单与预算设置，完全还原为备份文件内容。",
+                        text = s.restoreReplaceDesc,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.expense
                     )
@@ -567,7 +758,7 @@ fun SettingsScreen(
                         onImportJsonBackupMerge()
                     }
                 ) {
-                    Text("合并导入（推荐）", fontWeight = FontWeight.SemiBold)
+                    Text(s.restoreMergeBtn, fontWeight = FontWeight.SemiBold)
                 }
             },
             dismissButton = {
@@ -578,10 +769,10 @@ fun SettingsScreen(
                             onImportJsonBackupReplace()
                         }
                     ) {
-                        Text("覆盖恢复", color = colors.expense)
+                        Text(s.restoreReplaceBtn, color = colors.expense)
                     }
                     TextButton(onClick = { showRestoreModeDialog = false }) {
-                        Text("取消")
+                        Text(s.cancel)
                     }
                 }
             }
@@ -591,24 +782,24 @@ fun SettingsScreen(
     if (showResetCatConfirm) {
         AlertDialog(
             onDismissRequest = { showResetCatConfirm = false },
-            title = { Text("恢复默认分类？") },
+            title = { Text(s.resetCatConfirmTitle) },
             text = {
-                Text("将把当前${if (managingExpense) "支出" else "收入"}分类列表重置为内置默认分类，已记录的历史账单不受影响。")
+                Text(s.resetCatConfirmMsg(managingExpense))
             },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showResetCatConfirm = false
                         onResetCategories(activeType)
-                        onShowMessage("已恢复默认分类")
+                        onShowMessage(s.resetDoneNotice)
                     }
                 ) {
-                    Text("确认恢复")
+                    Text(s.confirmResetBtn)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showResetCatConfirm = false }) {
-                    Text("取消")
+                    Text(s.cancel)
                 }
             }
         )

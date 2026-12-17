@@ -42,17 +42,17 @@ import com.pocketledger.app.ui.theme.LocalLedgerColors
 import java.time.LocalDate
 import java.time.ZoneId
 
-private enum class SearchPeriod(val label: String) {
-    ALL("全部时间"),
-    CURRENT_PERIOD("本账期"),
-    LAST_30_DAYS("近30天"),
-    THIS_YEAR("今年")
+private enum class SearchPeriod {
+    ALL,
+    CURRENT_PERIOD,
+    LAST_30_DAYS,
+    THIS_YEAR
 }
 
-private enum class SearchTypeFilter(val label: String) {
-    ALL("全部"),
-    EXPENSE("仅支出"),
-    INCOME("仅收入")
+private enum class SearchTypeFilter {
+    ALL,
+    EXPENSE,
+    INCOME
 }
 
 @Composable
@@ -64,6 +64,8 @@ fun SearchScreen(
     onTransactionClick: (TransactionEntity) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
+    val currency = LocalAppCurrency.current
 
     var keyword by remember { mutableStateOf("") }
     var typeFilter by remember { mutableStateOf(SearchTypeFilter.ALL) }
@@ -129,6 +131,7 @@ fun SearchScreen(
             val matchMax = maxCents == null || tx.amountInCents <= maxCents
             val matchKeyword = q.isEmpty() ||
                 tx.category.lowercase().contains(q) ||
+                s.categoryDisplayName(tx.category).lowercase().contains(q) ||
                 tx.note.lowercase().contains(q)
 
             matchType && matchPeriod && matchCategory && matchMin && matchMax && matchKeyword
@@ -168,12 +171,12 @@ fun SearchScreen(
                     OutlinedTextField(
                         value = keyword,
                         onValueChange = { keyword = it },
-                        placeholder = { Text("搜索备注或原因分类（如：食堂、地铁）") },
+                        placeholder = { Text(s.searchPlaceholder) },
                         leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                         trailingIcon = {
                             if (keyword.isNotEmpty()) {
                                 IconButton(onClick = { keyword = "" }) {
-                                    Icon(Icons.Filled.Clear, contentDescription = "清空")
+                                    Icon(Icons.Filled.Clear, contentDescription = s.clearText)
                                 }
                             }
                         },
@@ -189,6 +192,11 @@ fun SearchScreen(
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             SearchTypeFilter.entries.forEach { option ->
+                                val typeLabel = when (option) {
+                                    SearchTypeFilter.ALL -> s.filterAll
+                                    SearchTypeFilter.EXPENSE -> s.filterExpenseOnly
+                                    SearchTypeFilter.INCOME -> s.filterIncomeOnly
+                                }
                                 FilterChip(
                                     selected = typeFilter == option,
                                     onClick = {
@@ -197,7 +205,7 @@ fun SearchScreen(
                                             selectedCategory = null
                                         }
                                     },
-                                    label = { Text(option.label) }
+                                    label = { Text(typeLabel) }
                                 )
                             }
                         }
@@ -205,7 +213,7 @@ fun SearchScreen(
                         IconButton(onClick = { showAdvancedAmount = !showAdvancedAmount }) {
                             Icon(
                                 imageVector = Icons.Filled.FilterList,
-                                contentDescription = "金额范围筛选",
+                                contentDescription = s.amountFilterDesc,
                                 tint = if (showAdvancedAmount || minAmountText.isNotBlank() || maxAmountText.isNotBlank()) {
                                     colors.brandAccent
                                 } else {
@@ -217,10 +225,11 @@ fun SearchScreen(
 
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         items(SearchPeriod.entries) { period ->
-                            val label = if (period == SearchPeriod.CURRENT_PERIOD && !billingCycleConfig.isCustomCycle) {
-                                "本月"
-                            } else {
-                                period.label
+                            val label = when (period) {
+                                SearchPeriod.ALL -> s.searchPeriodAll
+                                SearchPeriod.CURRENT_PERIOD -> if (billingCycleConfig.isCustomCycle) s.searchPeriodCycle else s.searchPeriodMonth
+                                SearchPeriod.LAST_30_DAYS -> s.searchPeriod30Days
+                                SearchPeriod.THIS_YEAR -> s.searchPeriodThisYear
                             }
                             FilterChip(
                                 selected = periodFilter == period,
@@ -235,7 +244,7 @@ fun SearchScreen(
                             FilterChip(
                                 selected = selectedCategory == null,
                                 onClick = { selectedCategory = null },
-                                label = { Text("全部分类") }
+                                label = { Text(s.allCategories) }
                             )
                         }
                         items(availableCategories) { cat ->
@@ -244,7 +253,7 @@ fun SearchScreen(
                                 onClick = {
                                     selectedCategory = if (selectedCategory == cat) null else cat
                                 },
-                                label = { Text(cat) }
+                                label = { Text(s.categoryDisplayName(cat)) }
                             )
                         }
                     }
@@ -262,8 +271,8 @@ fun SearchScreen(
                                         minAmountText = filteredVal
                                     }
                                 },
-                                label = { Text("最小金额") },
-                                prefix = { Text("¥") },
+                                label = { Text(s.minAmount) },
+                                prefix = { Text(currency.symbol) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
@@ -276,8 +285,8 @@ fun SearchScreen(
                                         maxAmountText = filteredVal
                                     }
                                 },
-                                label = { Text("最大金额") },
-                                prefix = { Text("¥") },
+                                label = { Text(s.maxAmount) },
+                                prefix = { Text(currency.symbol) },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f)
@@ -300,7 +309,7 @@ fun SearchScreen(
                                     maxAmountText = ""
                                 }
                             ) {
-                                Text("重置全部筛选")
+                                Text(s.resetAllFilters)
                             }
                         }
                     }
@@ -321,19 +330,19 @@ fun SearchScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "匹配 ${filtered.size} 笔",
+                        text = s.matchedCount(filtered.size),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Text(
-                            text = "支 ${Formatters.formatCents(filteredExpense)}",
+                            text = "${s.expenseShort} ${Formatters.formatCents(filteredExpense)}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.expense
                         )
                         Text(
-                            text = "收 ${Formatters.formatCents(filteredIncome)}",
+                            text = "${s.incomeShort} ${Formatters.formatCents(filteredIncome)}",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.income
@@ -346,8 +355,8 @@ fun SearchScreen(
         if (filtered.isEmpty()) {
             item {
                 EmptyBillCard(
-                    message = "没有找到符合条件的账单",
-                    subMessage = "尝试更换关键词或放宽筛选条件"
+                    message = s.emptySearchTitle,
+                    subMessage = s.emptySearchSub
                 )
             }
         } else {

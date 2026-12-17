@@ -71,6 +71,7 @@ fun SpendingTrendChartCard(
     defaultLineMode: Boolean = false
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     var showExpense by remember { mutableStateOf(true) }
     var useLineChart by remember { mutableStateOf(defaultLineMode) }
 
@@ -149,11 +150,11 @@ fun SpendingTrendChartCard(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.BarChart,
-                                contentDescription = "柱状图",
+                                contentDescription = s.barChartDesc,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("柱状") }
+                        label = { Text(s.barChart) }
                     )
                     FilterChip(
                         selected = useLineChart,
@@ -161,11 +162,11 @@ fun SpendingTrendChartCard(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Filled.ShowChart,
-                                contentDescription = "折线图",
+                                contentDescription = s.lineChartDesc,
                                 modifier = Modifier.size(16.dp)
                             )
                         },
-                        label = { Text("折线") }
+                        label = { Text(s.lineChart) }
                     )
                 }
             }
@@ -180,18 +181,18 @@ fun SpendingTrendChartCard(
                     FilterChip(
                         selected = showExpense,
                         onClick = { showExpense = true },
-                        label = { Text("支出趋势") }
+                        label = { Text(s.expenseTrend) }
                     )
                     FilterChip(
                         selected = !showExpense,
                         onClick = { showExpense = false },
-                        label = { Text("收入趋势") }
+                        label = { Text(s.incomeTrend) }
                     )
                 }
 
                 if (totalCents > 0L) {
                     Text(
-                        text = "峰值 ${Formatters.formatCents(peakPoint?.amountCents ?: 0L)}",
+                        text = s.peakLabel(Formatters.formatCents(peakPoint?.amountCents ?: 0L)),
                         style = MaterialTheme.typography.labelSmall,
                         color = accentColor,
                         fontWeight = FontWeight.SemiBold
@@ -201,7 +202,7 @@ fun SpendingTrendChartCard(
 
             if (totalCents == 0L) {
                 Text(
-                    text = if (showExpense) "当前时间段暂无支出记录" else "当前时间段暂无收入记录",
+                    text = if (showExpense) s.noExpenseInPeriod else s.noIncomeInPeriod,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
                     modifier = Modifier.padding(vertical = 18.dp)
@@ -223,7 +224,7 @@ fun SpendingTrendChartCard(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "${Formatters.formatShortDateWithWeekday(activePoint.date)}（点击图表可查看其他日期）",
+                                text = s.chartTapHint(Formatters.formatShortDateWithWeekday(activePoint.date)),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary
                             )
@@ -445,14 +446,14 @@ fun SpendingTrendChartCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     TrendMiniStat(
-                        label = "日均${if (showExpense) "支出" else "收入"}",
+                        label = s.dailyAvgStatLabel(showExpense),
                         value = Formatters.formatCents(avgDailyCents),
                         accent = avgRefLineColor,
                         bgColor = colors.metricTileBg,
                         modifier = Modifier.weight(1f)
                     )
                     TrendMiniStat(
-                        label = "最高单日",
+                        label = s.highestDayLabel,
                         value = if (peakPoint != null && peakPoint.amountCents > 0L) {
                             Formatters.formatShortDate(peakPoint.date)
                         } else {
@@ -463,8 +464,8 @@ fun SpendingTrendChartCard(
                         modifier = Modifier.weight(1f)
                     )
                     TrendMiniStat(
-                        label = "有记录天数",
-                        value = "$activeDayCount / ${totalDays}天",
+                        label = s.activeDaysLabel,
+                        value = s.activeDaysValue(activeDayCount, totalDays),
                         accent = MaterialTheme.colorScheme.onSurface,
                         bgColor = colors.metricTileBg,
                         modifier = Modifier.weight(1f)
@@ -473,7 +474,7 @@ fun SpendingTrendChartCard(
 
                 if (showBudgetLine && dailyBudgetReferenceCents != null) {
                     Text(
-                        text = "虚线说明：青色为实际日均支出，琥珀色为计划日均预算（${Formatters.formatCents(dailyBudgetReferenceCents)}/天）",
+                        text = s.dashedLegend(Formatters.formatCents(dailyBudgetReferenceCents)),
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.textSecondary
                     )
@@ -528,6 +529,7 @@ fun CategoryTotalsCard(
     onToggleFilterCategory: (String?) -> Unit
 ) {
     val colors = LocalLedgerColors.current
+    val s = LocalAppStrings.current
     var showExpenseStats by remember { mutableStateOf(true) }
 
     val activeCategories = if (showExpenseStats) expenseByCategory else incomeByCategory
@@ -557,7 +559,7 @@ fun CategoryTotalsCard(
                     )
                     if (activeCategories.isNotEmpty()) {
                         Text(
-                            text = "共 ${activeCategories.size} 类 · 合计 ${Formatters.formatCents(activeTotal)}（点击分类可筛选明细）",
+                            text = s.categoryStatsSubtitle(activeCategories.size, Formatters.formatCents(activeTotal)),
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary
                         )
@@ -570,7 +572,7 @@ fun CategoryTotalsCard(
                             showExpenseStats = true
                             onToggleFilterCategory(null)
                         },
-                        label = { Text("支出") }
+                        label = { Text(s.expense) }
                     )
                     FilterChip(
                         selected = !showExpenseStats,
@@ -578,7 +580,7 @@ fun CategoryTotalsCard(
                             showExpenseStats = false
                             onToggleFilterCategory(null)
                         },
-                        label = { Text("收入") }
+                        label = { Text(s.income) }
                     )
                 }
             }
@@ -587,7 +589,7 @@ fun CategoryTotalsCard(
 
             if (activeCategories.isEmpty() || activeTotal == 0L) {
                 Text(
-                    text = if (showExpenseStats) "暂无支出分类统计数据" else "暂无收入分类统计数据",
+                    text = if (showExpenseStats) s.noExpenseStats else s.noIncomeStats,
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary,
                     modifier = Modifier.padding(vertical = 10.dp)
@@ -625,7 +627,7 @@ fun CategoryTotalsCard(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = if (item.count > 0) "${item.category} (${item.count}笔)" else item.category,
+                                    text = s.categoryWithCount(item.category, item.count),
                                     style = MaterialTheme.typography.bodyMedium,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                                     modifier = Modifier.weight(1f)

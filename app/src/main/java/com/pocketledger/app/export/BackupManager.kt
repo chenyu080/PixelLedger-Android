@@ -2,9 +2,12 @@ package com.pocketledger.app.export
 
 import android.content.Context
 import android.net.Uri
+import com.pocketledger.app.data.AppCurrency
+import com.pocketledger.app.data.AppLanguage
 import com.pocketledger.app.data.BudgetBackupSnapshot
 import com.pocketledger.app.data.BudgetPreferences
 import com.pocketledger.app.data.CategoryPreferences
+import com.pocketledger.app.data.LocalizationPreferences
 import com.pocketledger.app.data.RecurringBill
 import com.pocketledger.app.data.RecurringBillPreferences
 import com.pocketledger.app.data.RecurringFrequency
@@ -12,6 +15,7 @@ import com.pocketledger.app.data.ThemeMode
 import com.pocketledger.app.data.ThemePreferences
 import com.pocketledger.app.data.TransactionDao
 import com.pocketledger.app.data.TransactionEntity
+import com.pocketledger.app.ui.AppStrings
 import com.pocketledger.app.ui.Formatters
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,12 +40,12 @@ object BackupManager {
 
     fun suggestedJsonFileName(): String {
         val date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
-        return "像素记账_备份_$date.json"
+        return AppStrings(Formatters.currentLanguage).jsonFileName(date)
     }
 
     fun suggestedCsvFileName(): String {
         val date = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.US))
-        return "像素记账_账单明细_$date.csv"
+        return AppStrings(Formatters.currentLanguage).csvFileName(date)
     }
 
     suspend fun exportJsonBackup(
@@ -51,6 +55,7 @@ object BackupManager {
         budgetPrefs: BudgetPreferences,
         categoryPrefs: CategoryPreferences,
         themePrefs: ThemePreferences,
+        localizationPrefs: LocalizationPreferences,
         recurringPrefs: RecurringBillPreferences
     ): Int {
         val transactions = dao.getAllTransactionsOnce()
@@ -62,6 +67,8 @@ object BackupManager {
             put("version", BACKUP_FORMAT_VERSION)
             put("exportedAt", System.currentTimeMillis())
             put("themeMode", themePrefs.getThemeMode().key)
+            put("language", localizationPrefs.getLanguage().key)
+            put("currency", localizationPrefs.getCurrency().code)
 
             put("expenseCategories", JSONArray(categoryPrefs.getExpenseCategories()))
             put("incomeCategories", JSONArray(categoryPrefs.getIncomeCategories()))
@@ -124,7 +131,7 @@ object BackupManager {
         }
 
         val stream = context.contentResolver.openOutputStream(uri)
-            ?: throw IllegalStateException("无法打开目标文件")
+            ?: throw IllegalStateException(AppStrings(Formatters.currentLanguage).cannotOpenTargetFile)
         stream.use { out ->
             OutputStreamWriter(out, StandardCharsets.UTF_8).use { writer ->
                 writer.write(root.toString(2))
@@ -141,18 +148,20 @@ object BackupManager {
         budgetPrefs: BudgetPreferences,
         categoryPrefs: CategoryPreferences,
         themePrefs: ThemePreferences,
+        localizationPrefs: LocalizationPreferences,
         recurringPrefs: RecurringBillPreferences,
         replaceExisting: Boolean
     ): RestoreResult {
+        val s = AppStrings(Formatters.currentLanguage)
         val stream = context.contentResolver.openInputStream(uri)
-            ?: throw IllegalStateException("无法读取所选备份文件")
+            ?: throw IllegalStateException(s.cannotReadBackupFile)
         val content = stream.use { input ->
             BufferedReader(InputStreamReader(input, StandardCharsets.UTF_8)).use { it.readText() }
         }
 
         val root = JSONObject(content)
         val txArray = root.optJSONArray("transactions")
-            ?: throw IllegalArgumentException("备份文件格式无效：缺少 transactions 数据")
+            ?: throw IllegalArgumentException(s.invalidBackupFormat)
 
         val parsed = mutableListOf<TransactionEntity>()
         for (i in 0 until txArray.length()) {
@@ -335,6 +344,15 @@ object BackupManager {
 
         if (replaceExisting && root.has("themeMode")) {
             themePrefs.setThemeMode(ThemeMode.fromKey(root.optString("themeMode")))
+            restoredSettings = true
+        }
+        if (replaceExisting && root.has("language")) {
+            localizationPrefs.setLanguage(AppLanguage.fromKey(root.optString("language")))
+            restoredSettings = true
+        }
+        if (replaceExisting && root.has("currency")) {
+            localizationPrefs.setCurrency(AppCurrency.fromCode(root.optString("currency")))
+            restoredSettings = true
         }
 
         return RestoreResult(
@@ -349,23 +367,30 @@ object BackupManager {
         uri: Uri,
         dao: TransactionDao
     ): Int {
+        val s = AppStrings(Formatters.currentLanguage)
+        val currency = Formatters.currentCurrency
         val transactions = dao.getAllTransactionsOnce()
         val stream = context.contentResolver.openOutputStream(uri)
-            ?: throw IllegalStateException("无法打开目标文件")
+            ?: throw IllegalStateException(s.cannotOpenTargetFile)
         stream.use { out ->
             out.write(byteArrayOf(0xEF.toByte(), 0xBB.toByte(), 0xBF.toByte()))
             OutputStreamWriter(out, StandardCharsets.UTF_8).use { writer ->
-                writer.appendLine("时间,类型,原因分类,金额(元),备注")
+                writer.appendLine(s.csvHeader(currency.code))
                 transactions.forEach { tx ->
                     val timeStr = Formatters.formatDateTime(tx.timestamp)
-                    val typeStr = if (tx.isExpense) "支出" else "收入"
-                    val amountYuan = String.format(Locale.US, "%.2f", tx.amountInCents / 100.0)
+                    val typeStr = if (tx.isExpense) s.expense else s.income
+                    val categoryStr = s.categoryDisplayName(tx.category)
+                    val amountStr = if (currency.decimals == 0 && tx.amountInCents % 100L == 0L) {
+                        (tx.amountInCents / 100L).toString()
+                    } else {
+                        String.format(Locale.US, "%.2f", tx.amountInCents / 100.0)
+                    }
                     writer.appendLine(
                         listOf(
                             csvEscape(timeStr),
                             csvEscape(typeStr),
-                            csvEscape(tx.category),
-                            amountYuan,
+                            csvEscape(categoryStr),
+                            amountStr,
                             csvEscape(tx.note)
                         ).joinToString(",")
                     )

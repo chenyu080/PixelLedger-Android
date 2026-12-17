@@ -94,6 +94,7 @@ fun SearchScreen(
     }
 
     val filtered = remember(
+        s,
         allTransactions,
         billingCycleConfig,
         keyword,

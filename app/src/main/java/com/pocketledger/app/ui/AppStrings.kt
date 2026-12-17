@@ -335,25 +335,28 @@ class AppStrings(val lang: ResolvedLanguage) {
         "[Cycle Budget] ${Formatters.formatPeriodTitle(summary.period)} spent ${Formatters.formatCents(summary.spentInCents)} / ${Formatters.formatCents(summary.budgetInCents)} ($pct%).",
         "【総予算】${Formatters.formatPeriodTitle(summary.period)} 累計支出 ${Formatters.formatCents(summary.spentInCents)} / ${Formatters.formatCents(summary.budgetInCents)}（$pct%）。"
     )
-    fun budgetAlertMonthDetail(summary: BudgetSummary): String = when {
-        summary.alertLevel == BudgetAlertLevel.EXCEEDED -> t(
-            "已超支 ${Formatters.formatCents(-summary.remainingInCents)}，日均已用 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/天。",
-            "已超支 ${Formatters.formatCents(-summary.remainingInCents)}，日均已用 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/天。",
-            "Over by ${Formatters.formatCents(-summary.remainingInCents)} (avg ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/day).",
-            "${Formatters.formatCents(-summary.remainingInCents)} 超過しています（平均 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/日）。"
-        )
-        summary.remainingDailyAvailableInCents != null -> t(
-            "剩余 ${Formatters.formatCents(summary.remainingInCents)}，余下 ${summary.remainingDays} 天日均可用 ${Formatters.formatCents(summary.remainingDailyAvailableInCents)}。",
-            "剩餘 ${Formatters.formatCents(summary.remainingInCents)}，餘下 ${summary.remainingDays} 天日均可用 ${Formatters.formatCents(summary.remainingDailyAvailableInCents)}。",
-            "${Formatters.formatCents(summary.remainingInCents)} left (${Formatters.formatCents(summary.remainingDailyAvailableInCents)}/day for ${summary.remainingDays}d).",
-            "残り ${Formatters.formatCents(summary.remainingInCents)}（残り${summary.remainingDays}日間 ${Formatters.formatCents(summary.remainingDailyAvailableInCents)}/日）。"
-        )
-        else -> t(
-            "剩余可用 ${Formatters.formatCents(summary.remainingInCents)}。",
-            "剩餘可用 ${Formatters.formatCents(summary.remainingInCents)}。",
-            "${Formatters.formatCents(summary.remainingInCents)} remaining.",
-            "残り ${Formatters.formatCents(summary.remainingInCents)}。"
-        )
+    fun budgetAlertMonthDetail(summary: BudgetSummary): String {
+        val dailyAvail = summary.remainingDailyAvailableInCents
+        return when {
+            summary.alertLevel == BudgetAlertLevel.EXCEEDED -> t(
+                "已超支 ${Formatters.formatCents(-summary.remainingInCents)}，日均已用 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/天。",
+                "已超支 ${Formatters.formatCents(-summary.remainingInCents)}，日均已用 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/天。",
+                "Over by ${Formatters.formatCents(-summary.remainingInCents)} (avg ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/day).",
+                "${Formatters.formatCents(-summary.remainingInCents)} 超過しています（平均 ${Formatters.formatCents(summary.dailyAverageSpentInCents)}/日）。"
+            )
+            dailyAvail != null && summary.remainingDays > 0 -> t(
+                "剩余 ${Formatters.formatCents(summary.remainingInCents)}，余下 ${summary.remainingDays} 天日均可用 ${Formatters.formatCents(dailyAvail)}。",
+                "剩餘 ${Formatters.formatCents(summary.remainingInCents)}，餘下 ${summary.remainingDays} 天日均可用 ${Formatters.formatCents(dailyAvail)}。",
+                "${Formatters.formatCents(summary.remainingInCents)} left (${Formatters.formatCents(dailyAvail)}/day for ${summary.remainingDays}d).",
+                "残り ${Formatters.formatCents(summary.remainingInCents)}（残り${summary.remainingDays}日間 ${Formatters.formatCents(dailyAvail)}/日）。"
+            )
+            else -> t(
+                "剩余可用 ${Formatters.formatCents(summary.remainingInCents)}。",
+                "剩餘可用 ${Formatters.formatCents(summary.remainingInCents)}。",
+                "${Formatters.formatCents(summary.remainingInCents)} remaining.",
+                "残り ${Formatters.formatCents(summary.remainingInCents)}。"
+            )
+        }
     }
     fun budgetAlertCatSummary(catAlert: CategoryBudgetStatus, pct: Int): String = t(
         "【分类限额 · ${categoryDisplayName(catAlert.category)}】本期已用 ${Formatters.formatCents(catAlert.spentInCents)} / ${Formatters.formatCents(catAlert.budgetInCents)}（$pct%）。",

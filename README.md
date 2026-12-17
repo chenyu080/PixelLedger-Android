@@ -10,11 +10,13 @@
     <img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square" alt="License MIT" />
   </p>
   <p>
-    <sub><strong>English Summary:</strong> 100% offline, ad-free, zero-internet-permission Android expense &amp; budget tracker built with Kotlin, Jetpack Compose (Material 3) &amp; Room — now supporting 4 UI languages (Simplified Chinese, Traditional Chinese, English, Japanese) and 12 currencies.</sub>
+    <strong>简体中文</strong> · <a href="README_EN.md">English</a>
   </p>
 </div>
 
 ---
+
+> **作者的话**：这款软件是一名大学生借助 AI 制作软件的第一次尝试，凝聚了许多打磨与想法，希望能得到大家的认可！如果觉得好用，欢迎点一颗 **Star ⭐** 或提 Issue 交流建议。
 
 ## 隐私与设计理念
 
@@ -30,11 +32,11 @@
 
 - **多语言与多货币本地化（v2.3.0 新增）**：
   - **界面语言切换**：支持「跟随系统 / 简体中文 / 繁體中文 / English / 日本語」实时切换，并随安卓系统语言自动适配应用名称与桌面小组件；
-  - **12 种常用货币单位**：支持 **CNY (¥)、USD ($)、EUR (€)、GBP (£)、JPY (¥)、HKD (HK$)、TWD (NT$)、KRW (₩)、SGD (S$)、AUD (A$)、CAD (C$)、CHF (CHF)**，其中 JPY / KRW 整数金额自动零小数显示；语言与货币偏好也会随 JSON v4 备份一并导出恢复。
+  - **12 种常用货币单位**：支持 **CNY (¥)、USD ($)、EUR (€)、GBP (£)、JPY (JP¥)、HKD (HK$)、TWD (NT$)、KRW (₩)、SGD (S$)、AUD (A$)、CAD (C$)、CHF**，其中日元 / 韩元整数金额自动零小数显示；语言与货币偏好也会随 JSON v4 备份一并导出恢复。
 - **内置简易计算器记账**：在「记一笔」金额框中直接输入 `15+8.5`、`60÷3` 等四则算式，附带 `+` `-` `×` `÷` `=` `C` 快捷按钮并实时预览结果。
 - **周期性固定账单**：支持在「设置 → 周期性固定账单」中添加每月（1~31 日）或每周（周一~周日）重复收支，支持「到期自动入账」或「打开 App 弹窗一键确认」。
 - **自定义账期 + 智能预算预警**：支持自然月 / 自定义账期起始日自由切换，实时展示账期总预算进度、预警线提示、日均使用额度、剩余日均可用及分类独立预算。
-- **消费趋势图**：在月/账期页内置原生交互式趋势图，支持**柱状图 / 折线图**和**支出 / 收入**切换，叠加「实际日均」与「计划日均预算」虚线，点击任意日期查看当日金额。
+- **消费趋势图**：在周 / 月 / 账期页内置原生交互式趋势图，支持**柱状图 / 折线图**和**支出 / 收入**切换，叠加「实际日均」与「计划日均预算」虚线，点击任意日期查看当日金额。
 - **日 / 周 / 月全维度统计**：在日账单、周账单（周一至周日）、月/账期账单中均提供各类消费总和、笔数与占比排行卡片，点击分类即可筛选明细。
 - **像素风桌面小组件**：深紫像素渐变桌面小组件，在手机主屏实时查看剩余日均额度与预算状态，并一键跳转记一笔。
 - **全格式导出与备份**：支持 JSON 完整备份与恢复（合并去重 / 覆盖恢复）、CSV（Excel）表格导出、以及多页 A4 PDF 账单导出。
@@ -69,9 +71,9 @@
 
 ```text
 app/src/main/java/com/pocketledger/app/
-├── data/      # Room 数据库 (AppDatabase, TransactionDao, TransactionEntity) 与 PreferencesStore
+├── data/      # Room 数据库 (AppDatabase, TransactionDao, TransactionEntity) 与 Preferences (含 LocalizationPreferences)
 ├── export/    # BackupManager (JSON v4 / CSV) 与 PdfBillExporter (多页 A4 PDF)
-├── ui/        # Jetpack Compose 页面 (Daily, Weekly, Monthly, Search, Settings) 与交互图表/预算组件
+├── ui/        # Jetpack Compose 页面 (Daily, Weekly, Monthly, Search, Settings)、AppStrings 多语言与交互图表/预算组件
 └── widget/    # LedgerWidgetProvider 像素风安卓桌面小组件
 ```
 

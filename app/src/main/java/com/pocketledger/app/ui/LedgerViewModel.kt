@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.pocketledger.app.data.AppCurrency
 import com.pocketledger.app.data.AppDatabase
 import com.pocketledger.app.data.AppLanguage
+import com.pocketledger.app.data.BillFilterPreferences
 import com.pocketledger.app.data.BillingCycleConfig
 import com.pocketledger.app.data.BillingPeriod
 import com.pocketledger.app.data.BudgetAlertLevel
@@ -26,6 +27,15 @@ import com.pocketledger.app.data.ThemePreferences
 import com.pocketledger.app.data.TransactionEntity
 import com.pocketledger.app.export.BackupManager
 import com.pocketledger.app.export.RestoreResult
+import com.pocketledger.app.ocr.BillDuplicateDetector
+import com.pocketledger.app.ocr.BillFilterConfig
+import com.pocketledger.app.ocr.BillOcrEngine
+import com.pocketledger.app.ocr.BillOcrParser
+import com.pocketledger.app.ocr.BillRecognitionBatchResult
+import com.pocketledger.app.ocr.BillRecognitionUiState
+import com.pocketledger.app.ocr.BillTransferFilter
+import com.pocketledger.app.ocr.CategoryAssignMode
+import com.pocketledger.app.ocr.RecognizedBillItem
 import com.pocketledger.app.widget.LedgerWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -58,6 +68,7 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
     private val themePrefs = ThemePreferences(application)
     private val localizationPrefs = LocalizationPreferences(application)
     private val recurringPrefs = RecurringBillPreferences(application)
+    private val billFilterPrefs = BillFilterPreferences(application)
 
     private val _recurringBills = MutableStateFlow(recurringPrefs.getAll())
     val recurringBills: StateFlow<List<RecurringBill>> = _recurringBills.asStateFlow()
@@ -107,6 +118,12 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _pendingBudgetAlert = MutableStateFlow<BudgetAlertPayload?>(null)
     val pendingBudgetAlert: StateFlow<BudgetAlertPayload?> = _pendingBudgetAlert.asStateFlow()
+
+    private val _billRecognitionState = MutableStateFlow(BillRecognitionUiState())
+    val billRecognitionState: StateFlow<BillRecognitionUiState> = _billRecognitionState.asStateFlow()
+
+    private val _billFilterConfig = MutableStateFlow(billFilterPrefs.getConfig())
+    val billFilterConfig: StateFlow<BillFilterConfig> = _billFilterConfig.asStateFlow()
 
     init {
         Formatters.apply(_appLanguage.value.resolve(), _appCurrency.value)
@@ -618,6 +635,192 @@ class LedgerViewModel(application: Application) : AndroidViewModel(application) 
             dao.delete(transaction)
             LedgerWidgetProvider.refreshAll(appContext)
         }
+    }
+
+    // ---- 支付宝 / 微信账单截图离线识别导入 ----
+
+    fun recognizeBillImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _billRecognitionState.value = BillRecognitionUiState(
+                isProcessing = true,
+                progressCurrent = 0,
+                progressTotal = uris.size,
+                result = null,
+                errorMessage = null
+            )
+
+            try {
+                val expCats = _expenseCategories.value
+                val incCats = _incomeCategories.value
+                val activeFilterConfig = _billFilterConfig.value
+
+                val (batchResult, errorMsg) = withContext(Dispatchers.IO) {
+                    val ocrResults = BillOcrEngine.recognizeBatch(
+                        context = appContext,
+                        uris = uris,
+                        onProgress = { current, total ->
+                            _billRecognitionState.value = _billRecognitionState.value.copy(
+                                isProcessing = true,
+                                progressCurrent = current,
+                                progressTotal = total
+                            )
+                        }
+                    )
+
+                    val allParsed = mutableListOf<RecognizedBillItem>()
+                    var failedCount = 0
+                    ocrResults.forEachIndexed { idx, res ->
+                        res.onSuccess { (lines, meta) ->
+                            val parsed = BillOcrParser.parseOcrLines(
+                                lines = lines,
+                                imageWidth = meta.width,
+                                imageHeight = meta.height,
+                                fallbackDate = meta.fallbackDate,
+                                expenseCategories = expCats,
+                                incomeCategories = incCats,
+                                filterConfig = activeFilterConfig,
+                                sourceImageIndex = idx
+                            )
+                            allParsed.addAll(parsed.items)
+                        }.onFailure {
+                            failedCount++
+                        }
+                    }
+
+                    val existingInWindow = if (allParsed.isNotEmpty()) {
+                        val minTs = allParsed.minOf { it.timestamp } - 86_400_000L
+                        val maxTs = allParsed.maxOf { it.timestamp } + 86_400_000L
+                        dao.getTransactionsBetweenOnce(minTs, maxTs)
+                    } else {
+                        emptyList()
+                    }
+
+                    val detected = BillDuplicateDetector.deduplicateBatchAndMarkExisting(
+                        parsedItems = allParsed,
+                        existingTransactions = existingInWindow
+                    )
+
+                    BillRecognitionBatchResult(
+                        activeItems = detected.activeItems,
+                        filteredItems = detected.filteredItems,
+                        mergedOverlapCount = detected.mergedOverlapCount,
+                        processedImageCount = uris.size,
+                        failedImageCount = failedCount
+                    ) to null
+                }
+
+                _billRecognitionState.value = BillRecognitionUiState(
+                    isProcessing = false,
+                    progressCurrent = uris.size,
+                    progressTotal = uris.size,
+                    result = batchResult,
+                    errorMessage = errorMsg
+                )
+            } catch (t: Throwable) {
+                _billRecognitionState.value = BillRecognitionUiState(
+                    isProcessing = false,
+                    progressCurrent = 0,
+                    progressTotal = uris.size,
+                    result = null,
+                    errorMessage = t.localizedMessage ?: t.javaClass.simpleName
+                )
+            }
+        }
+    }
+
+    suspend fun importRecognizedBills(
+        items: List<RecognizedBillItem>,
+        mode: CategoryAssignMode
+    ): Int {
+        val toImport = items.filter { it.selected && it.amountInCents > 0L }
+        if (toImport.isEmpty()) return 0
+
+        val entities = toImport.map { item ->
+            val category = when (mode) {
+                CategoryAssignMode.UNIFIED_BILL_SCAN -> Categories.CATEGORY_BILL_RECOGNITION
+                CategoryAssignMode.MANUAL -> item.manualCategory.trim()
+                    .ifBlank { Categories.CATEGORY_BILL_RECOGNITION }
+            }
+            val note = when (mode) {
+                CategoryAssignMode.UNIFIED_BILL_SCAN ->
+                    item.note.ifBlank { item.rawDescription }.trim()
+                CategoryAssignMode.MANUAL -> item.note.trim()
+            }
+            TransactionEntity(
+                id = 0L,
+                type = item.type,
+                amountInCents = item.amountInCents,
+                category = category,
+                note = note,
+                timestamp = item.timestamp
+            )
+        }
+
+        withContext(Dispatchers.IO) {
+            dao.insertAll(entities)
+        }
+        LedgerWidgetProvider.refreshAll(appContext)
+
+        entities.filter { it.isExpense }
+            .maxByOrNull { it.timestamp }
+            ?.let { latestExpense ->
+                checkBudgetAlertsAfterExpense(latestExpense.category, latestExpense.timestamp)
+            }
+
+        return entities.size
+    }
+
+    fun clearBillRecognition() {
+        _billRecognitionState.value = BillRecognitionUiState()
+    }
+
+    fun updateBillFilterConfig(config: BillFilterConfig) {
+        billFilterPrefs.saveConfig(config)
+        val saved = billFilterPrefs.getConfig()
+        _billFilterConfig.value = saved
+        reapplyFilterConfigToActiveSession(saved)
+    }
+
+    fun resetBillFilterConfig() {
+        val defaults = billFilterPrefs.resetDefaults()
+        _billFilterConfig.value = defaults
+        reapplyFilterConfigToActiveSession(defaults)
+    }
+
+    private fun reapplyFilterConfigToActiveSession(config: BillFilterConfig) {
+        val currentResult = _billRecognitionState.value.result ?: return
+        val combined = currentResult.activeItems + currentResult.filteredItems
+        val newActive = mutableListOf<RecognizedBillItem>()
+        val newFiltered = mutableListOf<RecognizedBillItem>()
+        combined.forEach { item ->
+            val reason = BillTransferFilter.classifyFilterReason(
+                description = item.rawDescription,
+                extraContext = item.extraSubtext,
+                config = config
+            )
+            if (reason == null) {
+                newActive.add(
+                    item.copy(
+                        filterReason = null,
+                        selected = if (item.filterReason != null) !item.isDuplicate else item.selected
+                    )
+                )
+            } else {
+                newFiltered.add(
+                    item.copy(
+                        filterReason = reason,
+                        selected = false
+                    )
+                )
+            }
+        }
+        _billRecognitionState.value = _billRecognitionState.value.copy(
+            result = currentResult.copy(
+                activeItems = newActive.sortedByDescending { it.timestamp },
+                filteredItems = newFiltered.sortedByDescending { it.timestamp }
+            )
+        )
     }
 
     // ---- 数据备份与恢复 ----

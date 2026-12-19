@@ -6,7 +6,7 @@
     <img src="https://img.shields.io/badge/Android-8.0%2B%20(API%2026)-0F766E?style=flat-square&logo=android&logoColor=white" alt="Android 8.0+" />
     <img src="https://img.shields.io/badge/Kotlin-2.0.21-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin" />
     <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
-    <img src="https://img.shields.io/badge/Version-v2.3.0-F59E0B?style=flat-square" alt="Version v2.3.0" />
+    <img src="https://img.shields.io/badge/Version-v2.4.0-F59E0B?style=flat-square" alt="Version v2.4.0" />
     <img src="https://img.shields.io/badge/License-MIT-059669?style=flat-square" alt="License MIT" />
   </p>
   <p>
@@ -28,9 +28,14 @@
 
 ---
 
-## Key Features (v2.3.0)
+## Key Features (v2.4.0)
 
-- **Multi-language & Multi-currency Support (New in v2.3.0)**:
+- **100% Offline Alipay / WeChat Bill Screenshot Import (New in v2.4.0)**:
+  - **Multi-Image & Long-Screenshot OCR**: Bundled offline Chinese OCR engine (no Google Play Services required, **zero network permissions retained**). Batch-pick multiple bill lists, scrolling long screenshots, or single-bill detail screenshots to extract expenses and income;
+  - **Customizable Transfer & Huabei Filter Rules**: Toggle automatic filtering for bank card deposits/withdrawals, Huabei/Jiebei/credit card repayments, Yu'e Bao/Lingqiantong mutual transfers, closed bills, and custom keywords (updates live, with 1-tap restore);
+  - **Natural Expense/Refund Logging & Timestamp Dedup**: Logs purchases and subsequent refund credits as normal expense/income items (with inline `+ - × ÷` amount editing), merges overlapping screenshots, and flags duplicates by timestamp;
+  - **Dual Categorization Modes**: Switch between **Mode 1 (Manual per-item category with offline keyword suggestions)** and **Mode 2 (Unified "Bill Import" category with bill descriptions saved to notes)**.
+- **Multi-language & Multi-currency Support (v2.3.0)**:
   - **Live Language Switcher**: Switch instantly between **Follow System**, **简体中文 (Simplified Chinese)**, **繁體中文 (Traditional Chinese)**, **English**, and **日本語 (Japanese)** across all screens, dialogs, Android home widget, and PDF/CSV exports.
   - **12 Currencies**: Supports **CNY (¥)**, **USD ($)**, **EUR (€)**, **GBP (£)**, **JPY (JP¥)**, **HKD (HK$)**, **TWD (NT$)**, **KRW (₩)**, **SGD (S$)**, **AUD (A$)**, **CAD (C$)**, and **CHF**. Zero-decimal currencies (`JPY` / `KRW`) omit `.00` for whole amounts, and language/currency preferences are included in JSON v4 backups.
 - **Built-in Expression Calculator**: Enter math expressions like `15+8.5` or `60÷3` directly in the amount input with quick `+` `-` `×` `÷` `=` `C` keypad buttons and live calculation preview.
@@ -47,12 +52,12 @@
 ## Download & Installation
 
 ### Option 1: Direct APK Download (Recommended)
-Visit the **[Releases](../../releases)** page on the right side of this repository, download the latest `PixelLedger-v2.3.0-android.apk`, and install it directly on your Android device.
+Visit the **[Releases](../../releases)** page on the right side of this repository, download the latest `PixelLedger-v2.4.0-android.apk`, and install it directly on your Android device.
 
 ### Option 2: Build in the Cloud via GitHub Actions
 This repository includes [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml):
 - Fork this repository, open **Actions → Build Android APK**, and click **Run workflow** to compile and download the debug APK cleanly in the cloud.
-- Pushing any tag starting with `v` (such as `v2.3.0`) automatically builds the APK and publishes a GitHub Release with the `.apk` attached.
+- Pushing any tag starting with `v` (such as `v2.4.0`) automatically builds the APK and publishes a GitHub Release with the `.apk` attached.
 
 ### Option 3: Build Locally with Android Studio
 1. Requirements: **Android Studio** (AGP 8.5.2 compatible), **JDK 17**, **Android SDK 35**.
@@ -73,7 +78,8 @@ This repository includes [`.github/workflows/build-apk.yml`](.github/workflows/b
 app/src/main/java/com/pocketledger/app/
 ├── data/      # Room Database (AppDatabase, TransactionDao, TransactionEntity) & Preferences (incl. LocalizationPreferences)
 ├── export/    # BackupManager (JSON v4 / CSV) & PdfBillExporter (Multi-page A4 PDF)
-├── ui/        # Jetpack Compose Screens (Daily, Weekly, Monthly, Search, Settings), AppStrings & Interactive Chart/Budget Components
+├── ocr/       # Offline ML Kit Chinese OCR, coordinate-aware bill parser, bank-transfer filter & time-based deduplicator
+├── ui/        # Jetpack Compose Screens (Daily, Weekly, Monthly, Search, Settings, BillImportDialog), AppStrings & Interactive Chart/Budget Components
 └── widget/    # LedgerWidgetProvider retro pixel Android home widget
 ```
 

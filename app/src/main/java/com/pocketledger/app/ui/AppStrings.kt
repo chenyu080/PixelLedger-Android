@@ -11,6 +11,8 @@ import com.pocketledger.app.data.RecurringBill
 import com.pocketledger.app.data.RecurringFrequency
 import com.pocketledger.app.data.ResolvedLanguage
 import com.pocketledger.app.data.ThemeMode
+import com.pocketledger.app.ocr.BillSource
+import com.pocketledger.app.ocr.FilterReason
 
 val LocalAppStrings = staticCompositionLocalOf { AppStrings(ResolvedLanguage.ZH_CN) }
 val LocalAppCurrency = staticCompositionLocalOf { AppCurrency.CNY }
@@ -724,7 +726,172 @@ class AppStrings(val lang: ResolvedLanguage) {
             "理财" -> t("理财", "理財", "Invest", "投資")
             "红包" -> t("红包", "紅包", "Gift", "お祝い")
             "退款" -> t("退款", "退款", "Refund", "返金")
+            Categories.CATEGORY_BILL_RECOGNITION -> t("账单识别", "帳單識別", "Bill Import", "明細取込")
             else -> raw
         }
     }
+
+    // ---- Bill Screenshot Recognition & Import ----
+    val billScanDesc get() = t("账单截图识别", "帳單截圖識別", "Scan Bill Screenshots", "明細スクショ読取")
+    val billScanTitle get() = t("支付宝 / 微信账单识别", "支付寶 / 微信帳單識別", "Alipay & WeChat Bill Scan", "Alipay / WeChat 明細読取")
+    val billScanCardSubtitle get() = t(
+        "纯离线识别多张或长截图；消费与后续退款分别记为支出/收入，支持自定义花呗与银行卡过滤规则",
+        "純離線識別多張或長截圖；消費與後續退款分別記為支出/收入，支援自訂花唄與銀行卡過濾規則",
+        "100% offline multi/long-screenshot OCR; logs payments & refunds naturally with customizable bank/Huabei filter rules",
+        "完全オフラインで複数・長尺スクショを読取。支出と返金を通常の入出金として記録し、銀行/花唄除外ルールも調整可能"
+    )
+    val billScanEntryBtn get() = t("选择截图识别", "選擇截圖識別", "Pick Screenshots", "画像を選択")
+    val billScanReselect get() = t("重新选图", "重新選圖", "Re-pick", "再選択")
+    val billScanIntroTitle get() = t("纯离线识别，截图仅在本地处理", "純離線識別，截圖僅在本地處理", "100% Offline Local Recognition", "完全オフライン・端末内完結")
+    val billScanIntroBullet1 get() = t(
+        "支持一次多选微信、支付宝账单列表、滚屏长截图或单笔详情页截图",
+        "支援一次多選微信、支付寶帳單列表、滾屏長截圖或單筆詳情頁截圖",
+        "Batch select WeChat / Alipay bill lists, long scrolling screenshots, or single transaction detail pages",
+        "WeChat / Alipayの明細一覧・長尺スクショ・個別詳細をまとめて選択可能"
+    )
+    val billScanIntroBullet2 get() = t(
+        "可按需过滤提现、充值、转账到银行卡、花呗/信用卡还款及余额宝/零钱通互转等内部划转",
+        "可按需過濾提現、儲值、轉帳到銀行卡、花唄/信用卡還款及餘額寶/零錢通互轉等內部劃轉",
+        "Configurable filters for bank card transfers, Huabei/credit repayments, Yu'e Bao/Lingqiantong moves, and custom keywords",
+        "銀行入出金、花唄/クレカ返済、残高移動や独自キーワードの除外ルールを自由に設定可能"
+    )
+    val billScanIntroBullet3 get() = t(
+        "消费与后续退款按正常收支入账，并按消费时间比对去重防止同一笔账单被重复导入",
+        "消費與後續退款按正常收支入帳，並按消費時間比對去重防止同一筆帳單被重複匯入",
+        "Logs purchases & refund credits as normal items and deduplicates across images/history by timestamp",
+        "支出と後続の返金を通常の収支として認識し、時刻照合で複数画像・既存履歴との重複を防ぎます"
+    )
+    val billScanPickImagesBtn get() = t("选择账单截图（可多选）", "選擇帳單截圖（可多選）", "Select Bill Screenshots", "明細スクショを選択")
+    fun billScanProgress(current: Int, total: Int): String = t(
+        "正在离线识别第 $current / $total 张截图…",
+        "正在離線識別第 $current / $total 張截圖…",
+        "Scanning screenshot $current / $total offline…",
+        "オフライン解析中 ($current / $total 枚)…"
+    )
+    val billScanEmptyTitle get() = t("未识别到可导入的消费或进账记录", "未識別到可匯入的消費或進帳記錄", "No valid transactions detected", "有効な明細が検出されませんでした")
+    val billScanEmptyHint get() = t(
+        "请尽量截取包含商户名称、消费时间与明确金额的微信或支付宝账单列表页或单笔详情页",
+        "請盡量截取包含商戶名稱、消費時間與明確金額的微信或支付寶帳單列表頁或單筆詳情頁",
+        "Please capture clear WeChat or Alipay bill list or detail screenshots showing description, timestamp, and amount",
+        "店舗名・時刻・金額がはっきり写ったWeChatまたはAlipayの明細画面を選択してください"
+    )
+    fun billScanSummaryLine(active: Int, dupCount: Int, filteredCount: Int, overlapCount: Int): String {
+        val parts = mutableListOf(t("待导入 $active 笔", "待匯入 $active 筆", "$active ready", "候補 $active 件"))
+        if (dupCount > 0) parts.add(t("疑似重复 $dupCount 笔", "疑似重複 $dupCount 筆", "$dupCount duplicate(s)", "重複候補 $dupCount 件"))
+        if (filteredCount > 0) parts.add(t("已跳过流转 $filteredCount 笔", "已跳過流轉 $filteredCount 筆", "$filteredCount filtered", "除外 $filteredCount 件"))
+        if (overlapCount > 0) parts.add(t("合并重叠 $overlapCount 笔", "合併重疊 $overlapCount 筆", "$overlapCount merged", "統合 $overlapCount 件"))
+        return parts.joinToString(" · ")
+    }
+    fun billScanFailedImagesNotice(failed: Int): String = t(
+        "提示：有 $failed 张图片读取或识别失败",
+        "提示：有 $failed 張圖片讀取或識別失敗",
+        "Note: $failed image(s) failed to decode or scan",
+        "注意：$failed 枚の画像で読取に失敗しました"
+    )
+    val billScanModeTitle get() = t("分类方式选择", "分類方式選擇", "Categorization Mode", "カテゴリ割り当て方法")
+    val billScanModeManualTitle get() = t("1. 人工选择分类", "1. 人工選擇分類", "1. Manual per item", "1. 明細ごとに選択")
+    val billScanModeManualDesc get() = t(
+        "已按关键词预填推荐分类，可逐条点击切换",
+        "已按關鍵字預填推薦分類，可逐條點擊切換",
+        "Pre-filled by local keywords; tap any item to adjust",
+        "キーワードで仮設定済み。各明細から個別に変更できます"
+    )
+    val billScanModeUnifiedTitle get() = t("2. 统一为「账单识别」", "2. 統一為「帳單識別」", "2. Unified \"Bill Import\"", "2.「明細取込」に統一")
+    val billScanModeUnifiedDesc get() = t(
+        "全部分类设为「账单识别」，账单描述写入备注",
+        "全部分類設為「帳單識別」，帳單描述寫入備註",
+        "Sets all to \"Bill Import\" & saves description to note",
+        "すべて「明細取込」にし、説明をメモに保存します"
+    )
+    fun billScanSkippedBanner(count: Int): String = t(
+        "已按过滤规则跳过 $count 笔内部划转/无效账单（点击查看）",
+        "已按過濾規則跳過 $count 筆內部劃轉/無效帳單（點擊查看）",
+        "Filtered $count transfer / invalid item(s) by rule (tap to review)",
+        "ルールにより内部振替・無効明細 $count 件を除外（タップで確認）"
+    )
+    fun billScanFilterReasonLabel(reason: FilterReason): String = when (reason) {
+        FilterReason.BANK_CARD_TRANSFER -> t("银行卡转入/转出", "銀行卡轉入/轉出", "Bank card transfer", "銀行口座振替")
+        FilterReason.WALLET_MUTUAL_TRANSFER -> t("余额宝/零钱通互转", "餘額寶/零錢通互轉", "Wallet mutual transfer", "財布内の残高移動")
+        FilterReason.HUABEI_CREDIT_REPAY -> t("花呗/信用还款", "花唄/信用還款", "Huabei / Credit repay", "花唄・クレカ返済")
+        FilterReason.CLOSED_OR_FAILED -> t("交易关闭/失败", "交易關閉/失敗", "Closed / Failed", "取引終了 / 失敗")
+        FilterReason.CUSTOM_KEYWORD -> t("自定义关键词", "自訂關鍵字", "Custom keyword", "カスタム語句")
+    }
+    val billScanRestoreBtn get() = t("恢复导入", "恢復匯入", "Restore", "復元")
+    val billScanDuplicateBadge get() = t("疑似重复 · 默认不选", "疑似重複 · 預設不選", "Possible duplicate · unchecked", "重複の可能性・未選択")
+    fun billScanDuplicateDetail(timeStr: String, category: String, note: String): String {
+        val desc = if (note.isNotBlank()) " · $note" else ""
+        return t(
+            "本地已有同时间段账单：$timeStr（$category$desc）",
+            "本地已有同時間段帳單：$timeStr（$category$desc）",
+            "Matches existing entry at $timeStr ($category$desc)",
+            "既存明細と一致：$timeStr（$category$desc）"
+        )
+    }
+
+    fun billSourceLabel(source: BillSource): String = when (source) {
+        BillSource.ALIPAY -> t("支付宝", "支付寶", "Alipay", "Alipay")
+        BillSource.WECHAT -> t("微信", "微信", "WeChat", "WeChat")
+        BillSource.UNKNOWN -> t("账单截图", "帳單截圖", "Bill Scan", "明細")
+    }
+    val billScanNoteLabel get() = t("账单描述 / 备注", "帳單描述 / 備註", "Bill Description / Note", "明細内容 / メモ")
+    val billScanTapToChangeCat get() = t("点击改分类", "點擊改分類", "Tap to change", "タップで変更")
+    val billScanTapAmountEdit get() = t("点击金额可加减计算", "點擊金額可加減計算", "Tap amount to edit/calc", "金額タップで加減編集")
+    val billScanUnifiedCategoryHint get() = t("分类：账单识别 · 描述已入备注", "分類：帳單識別 · 描述已入備註", "Category: Bill Import · Note saved", "分類：明細取込・メモ保存")
+    val billScanSelectNonDup get() = t("全选非重复", "全選非重複", "Select New", "新規を全選択")
+    val billScanDeselectAll get() = t("全不选", "全不選", "Clear", "全解除")
+    fun billScanImportBtn(count: Int): String = t(
+        "确认导入 $count 笔账单",
+        "確認匯入 $count 筆帳單",
+        "Import $count Item(s)",
+        "$count 件を取り込む"
+    )
+    fun billScanImportSuccess(count: Int): String = t(
+        "已成功从截图导入 $count 笔账单",
+        "已成功從截圖匯入 $count 筆帳單",
+        "Imported $count transaction(s) from screenshots",
+        "スクリーンショットから $count 件を取り込みました"
+    )
+    val billScanEditAmountTitle get() = t("调整识别金额（支持 + - × ÷）", "調整識別金額（支援 + - × ÷）", "Adjust Amount (+ - × ÷)", "金額を調整（+ - × ÷ 対応）")
+    val billScanPickCategoryTitle get() = t("选择账单分类", "選擇帳單分類", "Select Category", "カテゴリを選択")
+
+    // ---- Bill Filter Rules Settings ----
+    val billFilterSettingsBtn get() = t("过滤规则", "過濾規則", "Filter Rules", "除外ルール")
+    val billFilterDialogTitle get() = t("账单内部划转过滤设置", "帳單內部劃轉過濾設定", "Transfer & Repay Filter Rules", "内部振替・除外ルール設定")
+    val billFilterDialogSubtitle get() = t(
+        "勾选需要自动跳过的内部资金流动与还款类型（改动将实时应用）",
+        "勾選需要自動跳過的內部資金流動與還款類型（改動將即時套用）",
+        "Choose which internal transfers or repayments to auto-skip during recognition (updates live)",
+        "認識時に自動除外する内部振替や返済を選択できます（即時反映）"
+    )
+    val billFilterBankCardTitle get() = t("零钱提现 / 充值 / 转账到银行卡", "零錢提現 / 儲值 / 轉帳到銀行卡", "Bank Card Deposits & Withdrawals", "銀行カード入出金・チャージ")
+    val billFilterBankCardDesc get() = t(
+        "跳过零钱提现、银行卡充值、转账到银行卡等账户间划转",
+        "跳過零錢提現、銀行卡儲值、轉帳到銀行卡等帳戶間劃轉",
+        "Skip cash withdrawals, top-ups, and transfers to/from bank cards",
+        "銀行への出金・残高チャージ・口座間振込をスキップ"
+    )
+    val billFilterWalletTitle get() = t("余额宝 / 零钱通 / 网商银行互转", "餘額寶 / 零錢通 / 網商銀行互轉", "Yu'e Bao / Lingqiantong Transfers", "余額宝 / 零銭通などの内部移動")
+    val billFilterWalletDesc get() = t(
+        "跳过余额宝自动转入/转出、零钱通互转等内部理财划转",
+        "跳過餘額寶自動轉入/轉出、零錢通互轉等內部理財劃轉",
+        "Skip internal transfers with Yu'e Bao, Lingqiantong, and MYbank",
+        "余額宝・零銭通・ネット銀行間の内部振替をスキップ"
+    )
+    val billFilterHuabeiTitle get() = t("花呗 / 借呗 / 信用卡还款", "花唄 / 借唄 / 信用卡還款", "Huabei / Credit Card Repayments", "花唄・借唄・クレカ返済")
+    val billFilterHuabeiDesc get() = t(
+        "跳过花呗账单还款、自动还款、借呗/信用卡/白条还款，防止重复记账",
+        "跳過花唄帳單還款、自動還款、借唄/信用卡/白條還款，防止重複記帳",
+        "Skip Huabei auto/manual repayments, Jiebei, and credit card repayments",
+        "花唄自動引き落としやクレジットカード返済をスキップ"
+    )
+    val billFilterClosedTitle get() = t("交易关闭 / 支付失败 / 已撤销", "交易關閉 / 支付失敗 / 已撤銷", "Closed / Failed / Canceled Orders", "取引終了・支払失敗")
+    val billFilterClosedDesc get() = t(
+        "跳过未实际成交的交易关闭、支付失败或已取消订单",
+        "跳過未實際成交的交易關閉、支付失敗或已取消訂單",
+        "Skip closed, failed, or canceled transactions",
+        "未完了・失敗・キャンセルされた取引をスキップ"
+    )
+    val billFilterCustomKeywordsTitle get() = t("自定义过滤关键词", "自訂過濾關鍵字", "Custom Filter Keywords", "カスタム除外キーワード")
+    val billFilterCustomKeywordsPlaceholder get() = t("如：亲属卡、理财基金", "如：親屬卡、理財基金", "e.g. Family Card, Savings", "例：家族カード、積立")
+    val billFilterResetBtn get() = t("恢复默认规则", "恢復預設規則", "Reset Defaults", "初期値に戻す")
 }

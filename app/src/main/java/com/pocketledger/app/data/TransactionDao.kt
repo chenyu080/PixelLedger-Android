@@ -28,6 +28,15 @@ interface TransactionDao {
 
     @Query(
         """
+        SELECT * FROM transactions
+        WHERE timestamp >= :startTime AND timestamp < :endTime
+        ORDER BY timestamp DESC, id DESC
+        """
+    )
+    suspend fun getTransactionsBetweenOnce(startTime: Long, endTime: Long): List<TransactionEntity>
+
+    @Query(
+        """
         SELECT category, SUM(amountInCents) AS totalCents, COUNT(*) AS count
         FROM transactions
         WHERE type = :type AND timestamp >= :startTime AND timestamp < :endTime

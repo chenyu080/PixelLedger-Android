@@ -13,8 +13,8 @@ android {
         applicationId = "com.pocketledger.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "2.3.0"
+        versionCode = 9
+        versionName = "2.4.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -71,6 +71,12 @@ dependencies {
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
+
+    // Offline bundled Chinese OCR (no Google Play Services required)
+    implementation("com.google.mlkit:text-recognition-chinese:16.0.1")
+    implementation("androidx.exifinterface:exifinterface:1.3.7")
+
+    testImplementation("junit:junit:4.13.2")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.LocalMall
 import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Savings
@@ -23,6 +24,8 @@ import com.pocketledger.app.data.TransactionEntity
 import java.util.Locale
 
 object Categories {
+    const val CATEGORY_BILL_RECOGNITION = "账单识别"
+
     private val expenseIconMap: Map<String, ImageVector> = mapOf(
         "餐饮" to Icons.Filled.Restaurant,
         "交通" to Icons.Filled.DirectionsBus,
@@ -33,6 +36,7 @@ object Categories {
         "日用" to Icons.Filled.LocalMall,
         "医疗" to Icons.Filled.LocalHospital,
         "社交" to Icons.Filled.Group,
+        CATEGORY_BILL_RECOGNITION to Icons.Filled.ReceiptLong,
         "其他" to Icons.Filled.MoreHoriz
     )
 
@@ -44,6 +48,7 @@ object Categories {
         "理财" to Icons.Filled.TrendingUp,
         "红包" to Icons.Filled.CardGiftcard,
         "退款" to Icons.Filled.Replay,
+        CATEGORY_BILL_RECOGNITION to Icons.Filled.ReceiptLong,
         "其他" to Icons.Filled.MoreHoriz
     )
 
@@ -64,7 +69,11 @@ object Categories {
         "獎學金" to "奖学金", "scholarship" to "奖学金", "奨学金" to "奖学金",
         "理財" to "理财", "investment" to "理财", "投資" to "理财",
         "紅包" to "红包", "gift" to "红包", "お祝い" to "红包",
-        "refund" to "退款", "返金" to "退款"
+        "refund" to "退款", "返金" to "退款",
+        "帳單識別" to CATEGORY_BILL_RECOGNITION,
+        "bill import" to CATEGORY_BILL_RECOGNITION,
+        "bill scan" to CATEGORY_BILL_RECOGNITION,
+        "明細取込" to CATEGORY_BILL_RECOGNITION
     )
 
     fun iconFor(category: String, type: String): ImageVector {

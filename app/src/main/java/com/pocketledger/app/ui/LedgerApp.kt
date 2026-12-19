@@ -2,11 +2,13 @@ package com.pocketledger.app.ui
 
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -16,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Search
@@ -92,6 +95,8 @@ fun LedgerApp(
     var pendingExportReport by remember { mutableStateOf<BillExportReport?>(null) }
     var showExportDialog by remember { mutableStateOf(false) }
     var restoreReplaceMode by remember { mutableStateOf(false) }
+    var showBillImportDialog by remember { mutableStateOf(false) }
+    var showBillFilterDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(quickAddSignal) {
         if (quickAddSignal > 0) {
@@ -131,6 +136,8 @@ fun LedgerApp(
     val appLanguage by viewModel.appLanguage.collectAsStateWithLifecycle()
     val appCurrency by viewModel.appCurrency.collectAsStateWithLifecycle()
     val pendingBudgetAlert by viewModel.pendingBudgetAlert.collectAsStateWithLifecycle()
+    val billRecognitionState by viewModel.billRecognitionState.collectAsStateWithLifecycle()
+    val billFilterConfig by viewModel.billFilterConfig.collectAsStateWithLifecycle()
 
     LaunchedEffect(autoPostNotice) {
         val count = autoPostNotice
@@ -220,6 +227,15 @@ fun LedgerApp(
         }
     }
 
+    val billImagesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 20)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            showBillImportDialog = true
+            viewModel.recognizeBillImages(uris)
+        }
+    }
+
     fun buildCurrentReport(): BillExportReport {
         return when (selectedTab) {
             0 -> BillExportReport.forDaily(
@@ -256,8 +272,9 @@ fun LedgerApp(
         else -> s.topTitleSettings
     }
 
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            containerColor = MaterialTheme.colorScheme.background,
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
@@ -269,6 +286,17 @@ fun LedgerApp(
                 },
                 actions = {
                     if (selectedTab in 0..2) {
+                        IconButton(
+                            onClick = {
+                                showBillImportDialog = true
+                            }
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.DocumentScanner,
+                                contentDescription = s.billScanDesc,
+                                tint = colors.brandAccent
+                            )
+                        }
                         IconButton(
                             onClick = {
                                 pendingExportReport = buildCurrentReport()
@@ -428,6 +456,8 @@ fun LedgerApp(
                     onThemeModeChange = { viewModel.setThemeMode(it) },
                     onSelectLanguage = { viewModel.setAppLanguage(it) },
                     onSelectCurrency = { viewModel.setAppCurrency(it) },
+                    onBillRecognitionClick = { showBillImportDialog = true },
+                    onBillFilterSettingsClick = { showBillFilterDialog = true },
                     onBillingCycleClick = { showBillingCycleDialog = true },
                     onRecurringBillsClick = { showRecurringDialog = true },
                     onAddCategory = { type, name -> viewModel.addCategory(type, name) },
@@ -679,6 +709,44 @@ fun LedgerApp(
                         Text(s.cancel)
                     }
                 }
+            )
+        }
+    }
+
+        if (showBillImportDialog) {
+            BillImportDialog(
+                uiState = billRecognitionState,
+                expenseCategories = expenseCategories,
+                incomeCategories = incomeCategories,
+                onPickImages = {
+                    billImagesLauncher.launch(
+                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                    )
+                },
+                onOpenFilterSettings = { showBillFilterDialog = true },
+                onConfirmImport = { items, mode ->
+                    scope.launch {
+                        val imported = viewModel.importRecognizedBills(items, mode)
+                        showBillImportDialog = false
+                        viewModel.clearBillRecognition()
+                        if (imported > 0) {
+                            snackbarHostState.showSnackbar(s.billScanImportSuccess(imported))
+                        }
+                    }
+                },
+                onDismiss = {
+                    showBillImportDialog = false
+                    viewModel.clearBillRecognition()
+                }
+            )
+        }
+
+        if (showBillFilterDialog) {
+            BillFilterSettingsDialog(
+                config = billFilterConfig,
+                onUpdateConfig = { viewModel.updateBillFilterConfig(it) },
+                onResetDefaults = { viewModel.resetBillFilterConfig() },
+                onDismiss = { showBillFilterDialog = false }
             )
         }
     }
